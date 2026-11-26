@@ -106,6 +106,12 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
             }
         }
 
+        // 1B. Check Targeted Rules with ACTION_ALLOW (VIP Allow)
+        val matchingRule = findNumberReplyRule(callerTitle, settingsRepo.getNumberReplyRulesSync())
+        if (matchingRule != null && matchingRule.action == com.example.data.repository.NumberReplyRule.ACTION_ALLOW) {
+            return true
+        }
+
         // 2. Query Android Contacts database for STARRED contact
         if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.READ_CONTACTS)
             == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -173,6 +179,18 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
         }
 
         return false
+    }
+
+    private fun isDeviceActivelyUnlocked(): Boolean {
+        return try {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            val isInteractive = powerManager?.isInteractive == true
+            val isLocked = keyguardManager?.isKeyguardLocked == true
+            isInteractive && !isLocked
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun handleWhatsAppCall(sbn: StatusBarNotification, callerTitle: String) {
@@ -395,7 +413,30 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
         }
 
         val focusActive = isFocusModeActive(settingsRepo)
-        val autoReplyWhatsapp = settingsRepo.getBooleanSync(SettingsRepository.AUTO_RESPOND_WHATSAPP, false)
+        var autoReplyWhatsapp = settingsRepo.getBooleanSync(SettingsRepository.AUTO_RESPOND_WHATSAPP, false)
+        val autoReplyUntil = settingsRepo.getLongSync(SettingsRepository.AUTO_REPLY_AUTO_OFF_UNTIL, 0L)
+        val now = System.currentTimeMillis()
+
+        if (autoReplyWhatsapp && autoReplyUntil in 1..now) {
+            Log.d("TruecallerNL", "WhatsApp Auto-Reply countdown timer expired. Turning off autoRespondWhatsapp.")
+            autoReplyWhatsapp = false
+            val startMs = settingsRepo.getLongSync(SettingsRepository.FOCUS_SESSION_START_TIME, 0L)
+            CoroutineScope(Dispatchers.IO).launch {
+                settingsRepo.updateBoolean(SettingsRepository.AUTO_RESPOND_WHATSAPP, false)
+                settingsRepo.updateLong(SettingsRepository.AUTO_REPLY_AUTO_OFF_UNTIL, 0L)
+            }
+            com.example.shield.FocusRecapHelper.postRecapIfNeeded(this, startMs, "Auto-Reply Timer Finished")
+        }
+
+        val responderActive = autoReplyWhatsapp || focusActive
+
+        // Emergency Keyword Check first so urgent messages always break through
+        val trimmed = details.effectiveText.trim()
+        val lower = trimmed.lowercase()
+        val isEmergency = !details.isMedia && (lower == "#urgent" || lower.startsWith("#urgent ") ||
+                lower == "#emergency" || lower.startsWith("#emergency ") ||
+                trimmed.equals("URGENT", ignoreCase = false) ||
+                trimmed.equals("EMERGENCY", ignoreCase = false))
 
         val cleanKey = if (details.isGroup) {
             "grp_" + details.groupName.replace(Regex("[^a-zA-Z0-9+]"), "").lowercase()
@@ -403,7 +444,7 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
             "dm_" + details.senderTitle.replace(Regex("[^a-zA-Z0-9+]"), "").lowercase()
         }
         val prefs = getSharedPreferences("whatsapp_reply_history", Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
+        val logSender = if (details.isGroup) details.groupName else details.senderTitle
 
         // 1. Group Chat Isolation & Ruleset Resolution
         val allRules = settingsRepo.getNumberReplyRulesSync()
@@ -420,59 +461,98 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
             findNumberReplyRule(details.senderTitle, allRules)
         }
 
-        // WhatsApp Groups: 100% ignored by default unless a designated group rule exists
+        // Handle IGNORE and VIP ALLOW rules genuinely
+        if (matchingRule != null) {
+            val ruleActiveNow = matchingRule.alwaysActive || responderActive
+            if (matchingRule.action == com.example.data.repository.NumberReplyRule.ACTION_IGNORE) {
+                if (ruleActiveNow) {
+                    try {
+                        cancelNotification(sbn.key)
+                    } catch (e: Exception) {
+                        Log.e("TruecallerNL", "Failed to dismiss ignored notification", e)
+                    }
+                    Log.d("TruecallerNL", "WhatsApp message from $logSender muted & dismissed (rule=IGNORE)")
+                }
+                return
+            }
+            if (matchingRule.action == com.example.data.repository.NumberReplyRule.ACTION_ALLOW) {
+                if (ruleActiveNow) {
+                    CallHandlingManager.alertVipMessageIfNeeded(this, logSender)
+                    CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            val appDb = (applicationContext as ShieldApplication).container.database
+                            appDb.smsLogDao().insert(
+                                com.example.data.SmsLogEntity(
+                                    timestamp = System.currentTimeMillis(),
+                                    sender = logSender,
+                                    message = "VIP Message Breakthrough (Allowed through Silent Mode)",
+                                    targetNumber = "",
+                                    status = "DND_BYPASS"
+                                )
+                            )
+                        } catch (_: Exception) {}
+                    }
+                }
+                return
+            }
+        }
+
+        // WhatsApp Groups: 100% ignored by default unless a designated group REPLY rule exists
         if (details.isGroup) {
             if (matchingRule == null) {
                 Log.d("TruecallerNL", "WhatsApp group message ignored (${details.groupName}) - no explicit group rule configured")
                 return
             }
-            if (matchingRule.action == com.example.data.repository.NumberReplyRule.ACTION_IGNORE) {
-                Log.d("TruecallerNL", "WhatsApp group message silenced (${details.groupName}) - rule action is IGNORE")
-                return
-            }
-            if (matchingRule.action == com.example.data.repository.NumberReplyRule.ACTION_ALLOW) {
-                Log.d("TruecallerNL", "WhatsApp group message allowed (${details.groupName}) - rule action is ALLOW (no auto-reply)")
-                return
-            }
-            // Action is REPLY
-            if (!matchingRule.alwaysActive && !focusActive) {
-                Log.d("TruecallerNL", "WhatsApp group rule for ${details.groupName} skipped: requires active Focus Mode")
+            if (!matchingRule.alwaysActive && !responderActive) {
+                Log.d("TruecallerNL", "WhatsApp group rule for ${details.groupName} skipped: auto-reply is OFF")
                 return
             }
         } else {
             // 1-on-1 Direct Chat
             if (matchingRule != null) {
-                if (matchingRule.action == com.example.data.repository.NumberReplyRule.ACTION_IGNORE) {
-                    Log.d("TruecallerNL", "WhatsApp message from ${details.senderTitle} silenced - rule action is IGNORE")
-                    return
-                }
-                if (matchingRule.action == com.example.data.repository.NumberReplyRule.ACTION_ALLOW) {
-                    Log.d("TruecallerNL", "WhatsApp message from ${details.senderTitle} allowed through - rule action is ALLOW")
-                    return
-                }
-                // Action is REPLY
-                if (!matchingRule.alwaysActive && !focusActive) {
-                    Log.d("TruecallerNL", "WhatsApp rule for ${details.senderTitle} skipped: requires active Focus Mode")
+                if (!matchingRule.alwaysActive && !responderActive) {
+                    Log.d("TruecallerNL", "WhatsApp rule for ${details.senderTitle} skipped: auto-reply is OFF")
                     return
                 }
             } else {
-                // Unlisted 1-on-1 contact
-                if (!focusActive && !autoReplyWhatsapp) {
+                // Unlisted 1-on-1 contact: check responderActive & Audience Mode
+                if (!responderActive) {
                     return
                 }
                 val fallbackReplyAll = settingsRepo.getBooleanSync(SettingsRepository.FALLBACK_REPLY_ALL_WHATSAPP, false)
-                if (!fallbackReplyAll) {
-                    Log.d("TruecallerNL", "WhatsApp 1-on-1 message from unlisted sender (${details.senderTitle}) ignored - fallback reply all is OFF")
-                    return
-                }
-                if (!focusActive) {
-                    Log.d("TruecallerNL", "WhatsApp fallback reply all is ON, but Focus Mode is inactive")
-                    return
+                val audienceMode = settingsRepo.getStringSync(
+                    SettingsRepository.AUTO_REPLY_AUDIENCE_MODE,
+                    if (fallbackReplyAll) "EVERYONE" else "SAVED_CONTACTS"
+                )
+                if (!isEmergency) {
+                    when (audienceMode) {
+                        "RULES_ONLY" -> {
+                            Log.d("TruecallerNL", "WhatsApp message from ${details.senderTitle} skipped: Audience mode is RULES_ONLY")
+                            return
+                        }
+                        "SAVED_CONTACTS" -> {
+                            val isKnown = isStarredOrChosenContact(details.senderTitle, settingsRepo) || isKnownSavedContact(details.senderTitle)
+                            if (!isKnown) {
+                                Log.d("TruecallerNL", "WhatsApp message from unsaved sender (${details.senderTitle}) skipped: Audience mode is SAVED_CONTACTS")
+                                return
+                            }
+                        }
+                        "EVERYONE" -> {
+                            // Replies to all 1-on-1 chats (saved contacts + unsaved numbers)
+                        }
+                    }
                 }
             }
         }
 
-        // ---- DEDUP: exactly one reply per distinct message ----
+        // Check "Skip Auto-Reply While Using Phone (Screen Unlocked)"
+        val skipWhenScreenOn = settingsRepo.getBooleanSync(SettingsRepository.SKIP_REPLY_WHEN_SCREEN_ON, false)
+        if (!isEmergency && skipWhenScreenOn && isDeviceActivelyUnlocked()) {
+            Log.d("TruecallerNL", "Skipping WhatsApp auto-reply for $logSender because user is actively using unlocked phone")
+            return
+        }
+
+        // ---- DEDUP & COOLDOWN: prevent replying 3 times in 10 seconds to multi-line texts ----
         val fingerprint = if (details.isMedia) {
             "$cleanKey|media|${now / 60000}"
         } else {
@@ -481,26 +561,24 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
         val lastFp = prefs.getString("fp_$cleanKey", null)
         val lastFpTime = prefs.getLong("fp_time_$cleanKey", 0L)
         if (fingerprint == lastFp && now - lastFpTime < 3 * 60 * 1000L) {
-            Log.d("TruecallerNL", "WhatsApp dedup: already replied to this message from $cleanKey, skipping")
+            Log.d("TruecallerNL", "WhatsApp dedup: already replied to this exact message from $cleanKey, skipping")
             return
         }
 
-        // Emergency Keyword Override
-        val trimmed = details.effectiveText.trim()
-        val lower = trimmed.lowercase()
-        val isEmergency = !details.isMedia && (lower == "#urgent" || lower.startsWith("#urgent ") ||
-                lower == "#emergency" || lower.startsWith("#emergency ") ||
-                trimmed.equals("URGENT", ignoreCase = false) ||
-                trimmed.equals("EMERGENCY", ignoreCase = false))
+        val cooldownMinutes = settingsRepo.getIntSync(SettingsRepository.AUTO_REPLY_COOLDOWN_MINUTES, 15)
+        if (!isEmergency && cooldownMinutes > 0 && lastFpTime > 0L && (now - lastFpTime) < cooldownMinutes * 60_000L) {
+            Log.d("TruecallerNL", "WhatsApp cooldown active ($cooldownMinutes min) for $cleanKey, skipping burst reply")
+            return
+        }
 
         val botResult = if (isEmergency) {
             com.example.shield.WhatsAppBotInterpreter.interpretMessage(this, details.senderTitle, rawText, settingsRepo)
         } else null
 
-        // Loop prevention: safety cap per contact/group (user-configurable, default 3, 0 means unlimited)
+        // Loop prevention: hourly safety cap per contact/group
         val hourlyLimit = settingsRepo.getIntSync(SettingsRepository.AUTO_REPLY_HOURLY_LIMIT_PER_CONTACT, 3)
         val hourStart = prefs.getLong("time_$cleanKey", 0L)
-        var count = prefs.getInt("count_$cleanKey", 0)
+        val count = prefs.getInt("count_$cleanKey", 0)
         val hourReset = now - hourStart > 3600000
         if (!isEmergency) {
             if (hourlyLimit > 0 && !hourReset && count >= hourlyLimit) {
@@ -509,30 +587,56 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        // ---- Choose reply text(s) ----
-        val replies: List<String>
+        // ---- Choose reply text(s) & format smart [name] / [back_at] tags ----
+        val rawReplies: List<String>
         val logStatus: String
-        val logSender = if (details.isGroup) details.groupName else details.senderTitle
 
         if (matchingRule != null) {
-            replies = matchingRule.replies
+            rawReplies = matchingRule.replies.flatMap { r ->
+                r.split("||").map { it.trim() }.filter { it.isNotBlank() }
+            }
             logStatus = if (matchingRule.isGroup) "WHATSAPP_GROUP_RULE" else "WHATSAPP_NUMBER_RULE"
         } else if (isEmergency) {
-            replies = listOf(botResult?.replyText
-                ?: "⚠️ [EMERGENCY ALERT DELIVERED]\nYour urgent message bypassed silent mode and sounded the phone alarm. The user has been alerted.")
+            rawReplies = listOf(
+                botResult?.replyText
+                    ?: "⚠️ [EMERGENCY ALERT DELIVERED]\nYour urgent message bypassed silent mode and sounded the phone alarm. The user has been alerted."
+            )
             logStatus = "WHATSAPP_EMERGENCY"
         } else {
             val isStarred = isStarredOrChosenContact(details.senderTitle, settingsRepo)
             val isKnownContact = isStarred || isKnownSavedContact(details.senderTitle)
             val single = if (isStarred) {
-                settingsRepo.getStringSync(SettingsRepository.VIP_REPLY_MSG, "Hey, my phone is on silent. If this is an emergency, message URGENT.")
+                settingsRepo.getStringSync(
+                    SettingsRepository.VIP_REPLY_MSG,
+                    "Hi [name], my phone is on silent until [back_at]. If this is an emergency, reply URGENT."
+                ).ifBlank {
+                    settingsRepo.getStringSync(
+                        SettingsRepository.STANDARD_REPLY_MSG,
+                        "Hi [name], I'm currently unavailable and will be back around [back_at]. If urgent, reply URGENT."
+                    )
+                }
             } else if (!isKnownContact) {
-                settingsRepo.getStringSync(SettingsRepository.UNKNOWN_REPLY_MSG, "I am currently in Focus Mode and do not take unsaved incoming messages right away. I will get back to you shortly.")
+                settingsRepo.getStringSync(
+                    SettingsRepository.UNKNOWN_REPLY_MSG,
+                    "Hi, I am currently unavailable and will respond after [back_at]."
+                ).ifBlank {
+                    settingsRepo.getStringSync(
+                        SettingsRepository.STANDARD_REPLY_MSG,
+                        "Hi [name], I'm currently unavailable and will be back around [back_at]. If urgent, reply URGENT."
+                    )
+                }
             } else {
-                settingsRepo.getStringSync(SettingsRepository.STANDARD_REPLY_MSG, "Hi, I am currently focused or away. I will get back to you as soon as I can.")
+                settingsRepo.getStringSync(
+                    SettingsRepository.STANDARD_REPLY_MSG,
+                    "Hi [name], I'm currently unavailable and will be back around [back_at]. If urgent, reply URGENT."
+                )
             }
-            replies = listOf(single)
+            rawReplies = single.split("||").map { it.trim() }.filter { it.isNotBlank() }
             logStatus = if (isStarred) "WHATSAPP_VIP_REPLY" else "WHATSAPP_AUTO_REPLY"
+        }
+
+        val replies = rawReplies.map { template ->
+            com.example.shield.FocusRecapHelper.formatSmartReply(this, template, details.senderTitle, settingsRepo)
         }
 
         if (replies.isEmpty()) return
@@ -564,6 +668,7 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
                         status = logStatus
                     )
                 )
+                com.example.widget.WidgetUpdater.refreshAllWidgets(applicationContext)
             } catch (e: Exception) {
                 Log.e("TruecallerNL", "Error logging WhatsApp reply", e)
             }
@@ -615,35 +720,61 @@ class TruecallerNotificationListenerService : NotificationListenerService() {
     }
 
     /**
-     * Matches an incoming WhatsApp sender against the user's per-number reply rules.
-     * The notification title is the contact name for saved contacts and the raw
-     * number for unsaved ones, so we try digit matching, name matching, then a
-     * contacts-database lookup of the title.
+     * Matches an incoming WhatsApp 1-on-1 sender against the user's per-contact reply rules.
+     * Supports rules created via 1-tap "Detected from WhatsApp" chips (name-only) AND
+     * phone-number rules (digit matching + contacts DB resolution).
      */
     private fun findNumberReplyRule(
         senderTitle: String,
         rules: List<com.example.data.repository.NumberReplyRule>
     ): com.example.data.repository.NumberReplyRule? {
-        if (rules.isEmpty()) return null
-        val titleDigits = normalizePhoneDigits(senderTitle)
+        if (rules.isEmpty() || senderTitle.isBlank()) return null
+        val cleanTitle = senderTitle.trim()
+        val titleDigits = normalizePhoneDigits(cleanTitle)
+        var resolvedNumberDigits: String? = null
+        var didAttemptResolve = false
+
         for (rule in rules) {
-            val ruleDigits = normalizePhoneDigits(rule.number)
-            if (ruleDigits.length < 7) continue
-            // 1. Direct digit match (unsaved numbers appear as digits in the title)
-            if (titleDigits.length >= 7 &&
-                (titleDigits.endsWith(ruleDigits) || ruleDigits.endsWith(titleDigits))) {
-                return rule
+            if (rule.isGroup) continue
+
+            val ruleName = rule.name.trim()
+            val ruleNumRaw = rule.number.trim()
+            val ruleDigits = normalizePhoneDigits(ruleNumRaw)
+
+            // 1. Name match (works for "Detected from WhatsApp" chips and name-only contact rules!)
+            if (ruleName.isNotBlank()) {
+                if (cleanTitle.equals(ruleName, ignoreCase = true) ||
+                    cleanTitle.contains(ruleName, ignoreCase = true) ||
+                    (cleanTitle.length >= 3 && ruleName.contains(cleanTitle, ignoreCase = true))
+                ) {
+                    return rule
+                }
             }
-            // 2. Name match (saved contacts appear as names in the title)
-            if (rule.name.isNotBlank() && senderTitle.contains(rule.name, ignoreCase = true)) {
-                return rule
+
+            // 2. Non-digit identifier match (when number stores chat title)
+            if (ruleNumRaw.isNotBlank() && ruleDigits.length < 7) {
+                if (cleanTitle.equals(ruleNumRaw, ignoreCase = true) ||
+                    cleanTitle.contains(ruleNumRaw, ignoreCase = true)
+                ) {
+                    return rule
+                }
             }
-            // 3. Resolve the title through the contacts database
-            val resolved = resolveTitleToNumber(senderTitle)
-            if (resolved != null) {
-                val resolvedDigits = normalizePhoneDigits(resolved)
-                if (resolvedDigits.length >= 7 &&
-                    (resolvedDigits.endsWith(ruleDigits) || ruleDigits.endsWith(resolvedDigits))) {
+
+            // 3. Phone number digit match (when rule has a 7+ digit phone number)
+            if (ruleDigits.length >= 7) {
+                if (titleDigits.length >= 7 &&
+                    (titleDigits.endsWith(ruleDigits) || ruleDigits.endsWith(titleDigits))
+                ) {
+                    return rule
+                }
+                if (!didAttemptResolve) {
+                    didAttemptResolve = true
+                    resolvedNumberDigits = resolveTitleToNumber(cleanTitle)?.let { normalizePhoneDigits(it) }
+                }
+                val resDigits = resolvedNumberDigits
+                if (resDigits != null && resDigits.length >= 7 &&
+                    (resDigits.endsWith(ruleDigits) || ruleDigits.endsWith(resDigits))
+                ) {
                     return rule
                 }
             }

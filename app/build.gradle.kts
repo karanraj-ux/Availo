@@ -92,21 +92,21 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
   implementation("androidx.biometric:biometric:1.1.0")
-  implementation(libs.converter.moshi)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.logging.interceptor)
-  implementation(libs.moshi.kotlin)
-  implementation(libs.okhttp)
-  implementation(libs.retrofit)
   implementation(libs.androidx.security.crypto)
   implementation(libs.android.database.sqlcipher)
   implementation(libs.androidx.sqlite)
-  implementation("io.coil-kt:coil-compose:2.6.0")
-  
-  // Unused generativeai SDK commented out for F-Droid compliance & APK size optimization
+
+  // Unused networking/image/AI SDKs commented out for 100% offline privacy & APK size optimization
+  // implementation(libs.converter.moshi)
+  // implementation(libs.logging.interceptor)
+  // implementation(libs.moshi.kotlin)
+  // implementation(libs.okhttp)
+  // implementation(libs.retrofit)
+  // implementation("io.coil-kt:coil-compose:2.6.0")
   // implementation("com.google.ai.client.generativeai:generativeai:0.9.0")
-  
+
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -116,18 +116,18 @@ dependencies {
   testImplementation(libs.roborazzi)
   testImplementation(libs.roborazzi.compose)
   testImplementation(libs.roborazzi.junit.rule)
-  
+
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.runner)
-  
+
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
-  
+
   "ksp"(libs.androidx.room.compiler)
-  "ksp"(libs.moshi.kotlin.codegen)
+  // "ksp"(libs.moshi.kotlin.codegen)
 }
 
 tasks.register("copyApkOnly") {

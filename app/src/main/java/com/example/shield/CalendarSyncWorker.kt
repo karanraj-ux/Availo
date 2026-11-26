@@ -84,6 +84,7 @@ class CalendarSyncWorker(appContext: Context, workerParams: WorkerParameters) :
             )
 
             var hasActiveMeeting = false
+            var activeMeetingEndMs = 0L
 
             cursor?.use {
                 val calIdIdx = it.getColumnIndex(CalendarContract.Instances.CALENDAR_ID)
@@ -110,6 +111,7 @@ class CalendarSyncWorker(appContext: Context, workerParams: WorkerParameters) :
                     if (now in begin..end) {
                         if (eventTriggersFocus(isAllDay, availability, title, keywords)) {
                             hasActiveMeeting = true
+                            activeMeetingEndMs = maxOf(activeMeetingEndMs, end)
                             break
                         }
                     }
@@ -120,17 +122,22 @@ class CalendarSyncWorker(appContext: Context, workerParams: WorkerParameters) :
             val wasActivatedByCalendar = settingsRepo.calendarGhostModeActive.first()
 
             if (hasActiveMeeting) {
+                settingsRepo.updateLong(SettingsRepository.CALENDAR_EVENT_END_TIME, activeMeetingEndMs)
                 if (!isGhostModeActive) {
                     Log.d("CalendarSyncWorker", "Triggering calendar event found. Activating Ghost Mode.")
+                    settingsRepo.updateLong(SettingsRepository.FOCUS_SESSION_START_TIME, now)
                     settingsRepo.updateBoolean(SettingsRepository.GHOST_MODE, true)
                     settingsRepo.updateBoolean(SettingsRepository.CALENDAR_GHOST_MODE_ACTIVE, true)
                 }
             } else {
-                // No triggering event right now. If WE turned it on, turn it off.
+                settingsRepo.updateLong(SettingsRepository.CALENDAR_EVENT_END_TIME, 0L)
+                // No triggering event right now. If WE turned it on, turn it off and post recap.
                 if (wasActivatedByCalendar) {
                     Log.d("CalendarSyncWorker", "Triggering event ended. Deactivating Ghost Mode.")
+                    val startMs = settingsRepo.getLongSync(SettingsRepository.FOCUS_SESSION_START_TIME, 0L)
                     settingsRepo.updateBoolean(SettingsRepository.GHOST_MODE, false)
                     settingsRepo.updateBoolean(SettingsRepository.CALENDAR_GHOST_MODE_ACTIVE, false)
+                    FocusRecapHelper.postRecapIfNeeded(applicationContext, startMs, "Calendar Meeting Ended")
                 }
             }
 

@@ -113,6 +113,22 @@ class SettingsRepository(private val context: Context) {
 
         // Rate Limiting & Loop Defense
         val AUTO_REPLY_HOURLY_LIMIT_PER_CONTACT = intPreferencesKey("auto_reply_hourly_limit_per_contact")
+
+        // Dual-SIM DND & Off-Hours Shield
+        val SIM_DND_MODE = stringPreferencesKey("sim_dnd_mode") // "OFF", "SILENCE", "REJECT"
+        val SIM_DND_TARGET_SLOT = intPreferencesKey("sim_dnd_target_slot") // 0 = SIM 1, 1 = SIM 2
+        val SIM_DND_ALLOW_VIPS = booleanPreferencesKey("sim_dnd_allow_vips")
+
+        // Auto-Off Countdown Timers & Smart [back_at] / Recap Tracking
+        val AUTO_REPLY_AUTO_OFF_UNTIL = longPreferencesKey("auto_reply_auto_off_until")
+        val GHOST_MODE_AUTO_OFF_UNTIL = longPreferencesKey("ghost_mode_auto_off_until")
+        val FOCUS_SESSION_START_TIME = longPreferencesKey("focus_session_start_time")
+        val CALENDAR_EVENT_END_TIME = longPreferencesKey("calendar_event_end_time")
+
+        // Real-World Auto-Reply Controls (Audience Mode, Cooldown, Active Screen Check)
+        val AUTO_REPLY_AUDIENCE_MODE = stringPreferencesKey("auto_reply_audience_mode") // "SAVED_CONTACTS", "RULES_ONLY", "EVERYONE"
+        val AUTO_REPLY_COOLDOWN_MINUTES = intPreferencesKey("auto_reply_cooldown_minutes") // default 15 mins
+        val SKIP_REPLY_WHEN_SCREEN_ON = booleanPreferencesKey("skip_reply_when_screen_on")
     }
 
     val preferencesFlow: Flow<Preferences> = context.dataStore.data
@@ -175,7 +191,7 @@ class SettingsRepository(private val context: Context) {
     val extractOtps: Flow<Boolean> = context.dataStore.data.map { it[EXTRACT_OTPS] ?: false }
     val forwardServiceSmsOnly: Flow<Boolean> = context.dataStore.data.map { it[FORWARD_SERVICE_SMS_ONLY] ?: false }
     val assistantName: Flow<String> = context.dataStore.data.map { it[ASSISTANT_NAME] ?: "Shield" }
-    val assistantAvatar: Flow<String> = context.dataStore.data.map { it[ASSISTANT_AVATAR] ?: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=600&auto=format&fit=crop" }
+    val assistantAvatar: Flow<String> = context.dataStore.data.map { it[ASSISTANT_AVATAR] ?: "" }
     val appTheme: Flow<String> = context.dataStore.data.map { it[APP_THEME] ?: "system" }
     val spamBlockedCount: Flow<Int> = context.dataStore.data.map { it[SPAM_BLOCKED_COUNT] ?: 0 }
     val customSmsRules: Flow<String> = context.dataStore.data.map { it[CUSTOM_SMS_RULES] ?: "" }
@@ -259,16 +275,19 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateString(key: Preferences.Key<String>, value: String) {
         cache[key] = value
         context.dataStore.edit { it[key] = value }
+        com.example.widget.WidgetUpdater.refreshAllWidgets(context)
     }
     
     suspend fun updateInt(key: Preferences.Key<Int>, value: Int) {
         cache[key] = value
         context.dataStore.edit { it[key] = value }
+        com.example.widget.WidgetUpdater.refreshAllWidgets(context)
     }
     
     suspend fun updateBoolean(key: Preferences.Key<Boolean>, value: Boolean) {
         cache[key] = value
         context.dataStore.edit { it[key] = value }
+        com.example.widget.WidgetUpdater.refreshAllWidgets(context)
     }
 
     suspend fun updateStringSet(key: Preferences.Key<Set<String>>, value: Set<String>) {
@@ -279,6 +298,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateLong(key: Preferences.Key<Long>, value: Long) {
         cache[key] = value
         context.dataStore.edit { it[key] = value }
+        com.example.widget.WidgetUpdater.refreshAllWidgets(context)
     }
     
     suspend fun removeKey(key: Preferences.Key<*>) {

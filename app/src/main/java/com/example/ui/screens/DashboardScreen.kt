@@ -1,1150 +1,889 @@
 package com.example.ui.screens
 
-import androidx.compose.ui.draw.scale
-import kotlinx.coroutines.launch
-import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-
 import android.Manifest
+import android.app.NotificationManager
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
-import android.net.Uri
+import android.os.Build
 import android.provider.Settings
-import android.os.PowerManager
-import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import android.app.role.RoleManager
-import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import com.example.MainViewModel
 import com.example.Screen
+import com.example.ShieldApplication
+import com.example.data.repository.SettingsRepository
+import com.example.network.RadioInfoLauncher
+import com.example.ui.theme.LivePulseDot
+import com.example.ui.theme.ambientTopGlow
+import com.example.ui.theme.fluidClickable
 import com.example.ui.viewmodels.SettingsViewModel
+import com.example.widget.MasterWidgetProvider
+import com.example.widget.TogglesWidgetProvider
+import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
-    viewModel: MainViewModel, 
-    navController: NavHostController, 
-    windowSizeClass: WindowWidthSizeClass = WindowWidthSizeClass.Compact
+    viewModel: MainViewModel,
+    navController: NavHostController,
+    @Suppress("UNUSED_PARAMETER") windowSizeClass: WindowWidthSizeClass = WindowWidthSizeClass.Compact
 ) {
     val context = LocalContext.current
     val settingsViewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.Factory(
-            (context.applicationContext as com.example.ShieldApplication).container.settingsRepository
+            (context.applicationContext as ShieldApplication).container.settingsRepository
         )
     )
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val mainUiState by viewModel.uiState.collectAsStateWithLifecycle()
-    
     val snackbarHostState = com.example.LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
-    var showAdvanced by remember { mutableStateOf(false) }
-    var showContactPermissionRationale by remember { mutableStateOf(false) }
-    var showStarredDialog by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    val roleManagerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(android.content.Context.ROLE_SERVICE) as RoleManager
-            if (roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
-                settingsViewModel.updateGhostMode(true)
-            } else {
-                scope.launch { snackbarHostState.showSnackbar("Ghost Mode needs Call Screening permission to work perfectly.") }
-            }
-        }
-    }
-
-    val notificationPolicyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val nm = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        if (nm.isNotificationPolicyAccessGranted) {
-            settingsViewModel.updateOverrideDnd(true)
-            val policy = android.app.NotificationManager.Policy(
-                android.app.NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or android.app.NotificationManager.Policy.PRIORITY_CATEGORY_MESSAGES,
-                android.app.NotificationManager.Policy.PRIORITY_SENDERS_STARRED,
-                android.app.NotificationManager.Policy.PRIORITY_SENDERS_STARRED
-            )
-            nm.notificationPolicy = policy
-        }
-    }
-    
-    // Also apply it periodically if enabled
-    LaunchedEffect(settingsState.overrideDnd) {
-        if (settingsState.overrideDnd) {
-            val nm = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            if (nm.isNotificationPolicyAccessGranted) {
-                val policy = android.app.NotificationManager.Policy(
-                    android.app.NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or android.app.NotificationManager.Policy.PRIORITY_CATEGORY_MESSAGES,
-                    android.app.NotificationManager.Policy.PRIORITY_SENDERS_STARRED,
-                    android.app.NotificationManager.Policy.PRIORITY_SENDERS_STARRED
-                )
-                nm.notificationPolicy = policy
-            }
-        }
-    }
-    
-    val ringtonePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val uri = result.data?.getParcelableExtra<android.net.Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-            if (uri != null) {
-                settingsViewModel.updateDndBypassRingtoneUri(uri.toString())
-            }
-        }
-    }
-
-    val contactPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
-        if (uri != null) {
-            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val hasPhoneIndex = cursor.getColumnIndex(ContactsContract.Contacts.HAS_PHONE_NUMBER)
-                            val idIndex = cursor.getColumnIndex(ContactsContract.Contacts._ID)
-                            val nameIndex = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
-                            
-                            if (hasPhoneIndex >= 0 && idIndex >= 0) {
-                                val hasPhone = cursor.getInt(hasPhoneIndex)
-                                val name = if (nameIndex >= 0) cursor.getString(nameIndex) else "Unknown"
-                                
-                                if (hasPhone > 0) {
-                                    val id = cursor.getString(idIndex)
-                                    context.contentResolver.query(
-                                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI, 
-                                        null, 
-                                        ContactsContract.CommonDataKinds.Phone.CONTACT_ID + " = ?", 
-                                        arrayOf(id), 
-                                        null
-                                    )?.use { phones ->
-                                        if (phones.moveToFirst()) {
-                                            val numIndex = phones.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                                            if (numIndex >= 0) {
-                                                val currentVips = settingsState.vipCallers
-                                                val numStr = phones.getString(numIndex)
-                                                val newVips = if (currentVips.isEmpty()) "$name ($numStr)" else "$currentVips,$name ($numStr)"
-                                                settingsViewModel.updateVipCallers(newVips)
-                                                
-                                                // Also set the STARRED status in the Android Contacts Database
-                                                try {
-                                                    val values = android.content.ContentValues()
-                                                    values.put(android.provider.ContactsContract.Contacts.STARRED, 1)
-                                                    context.contentResolver.update(
-                                                        android.provider.ContactsContract.Contacts.CONTENT_URI,
-                                                        values,
-                                                        android.provider.ContactsContract.Contacts._ID + " = ?",
-                                                        arrayOf(id)
-                                                    )
-                                                    scope.launch { snackbarHostState.showSnackbar("VIP Saved & Starred to bypass DND!") }
-                                                } catch (e: Exception) {
-                                                    e.printStackTrace()
-                                                    scope.launch { snackbarHostState.showSnackbar("Added VIP, but could not star contact.") }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    val currentVips = settingsState.vipCallers
-                                    val newVips = if (currentVips.isEmpty()) name else "$currentVips,$name"
-                                    settingsViewModel.updateVipCallers(newVips)
-                                    scope.launch { snackbarHostState.showSnackbar("Important Contact Saved Successfully!") }
-                                }
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
-        }
-    }
-
-    val contactPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-        if (results[android.Manifest.permission.READ_CONTACTS] == true) {
-            contactPickerLauncher.launch(null)
-        }
-    }
-
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var isIgnoringBatteryOptimizations by remember { mutableStateOf(true) }
-    var isCallScreeningRoleHeld by remember { mutableStateOf(true) }
-    var hasTelephonyPermissions by remember { mutableStateOf(true) }
-    var showRestrictedSettingsGuide by remember { mutableStateOf(false) }
-
-    fun refreshDiagnostics() {
-        val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager
-        isIgnoringBatteryOptimizations = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val rm = context.getSystemService(android.content.Context.ROLE_SERVICE) as? RoleManager
-            isCallScreeningRoleHeld = rm?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
-        } else {
-            isCallScreeningRoleHeld = true
-        }
-
-        val hasCallLog = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
-        val hasContacts = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-        hasTelephonyPermissions = hasCallLog && hasContacts
-    }
-
-    val systemPermissionsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        refreshDiagnostics()
-    }
-    
+    // Live system permission checks refreshed whenever user returns from Settings
+    var permissionRefreshTick by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                refreshDiagnostics()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionRefreshTick++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val hasDndAccess = remember(permissionRefreshTick) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.isNotificationPolicyAccessGranted
+    }
+
+    val hasNotificationListener = remember(permissionRefreshTick) {
+        val enabledListeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: ""
+        enabledListeners.contains(context.packageName)
+    }
+
+    val hasCallScreeningRole = remember(permissionRefreshTick) {
+        val hasRuntimePerms = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
+            rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) && hasRuntimePerms
+        } else {
+            hasRuntimePerms
         }
     }
 
-    if (showContactPermissionRationale) {
-        AlertDialog(
-            onDismissRequest = { showContactPermissionRationale = false },
-            title = { Text("Permission Required") },
-            text = { Text("We need permission to read and write your contacts to automatically mark VIPs as 'Starred' so they bypass the Do Not Disturb policy.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showContactPermissionRationale = false
-                    contactPermissionLauncher.launch(arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.WRITE_CONTACTS))
-                }) {
-                    Text("Allow")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showContactPermissionRationale = false }) {
-                    Text("Cancel")
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        permissionRefreshTick++
+    }
+
+    val runtimePermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        permissionRefreshTick++
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
+            if (!rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+            }
+        }
+    }
+
+    val callsDroppedCount = remember(mainUiState.recentLogs, settingsState.spamBlockedCount) {
+        val logCount = mainUiState.recentLogs.count {
+            it.status.contains("REJECTED", true) ||
+                    it.status.contains("DEFLECTED", true) ||
+                    it.status.contains("BLOCKED", true) ||
+                    it.status.contains("SPAM", true)
+        }
+        maxOf(logCount, settingsState.spamBlockedCount)
+    }
+
+    val repliesSentCount = remember(mainUiState.recentLogs) {
+        mainUiState.recentLogs.count {
+            it.status.contains("REPLY", true) || it.status.contains("WHATSAPP", true)
+        }
+    }
+
+    val vipBypassCount = remember(mainUiState.recentLogs) {
+        mainUiState.recentLogs.count {
+            it.status.contains("BYPASS", true) || it.status.contains("VIP", true) || it.status.contains("EMERGENCY", true)
+        }
+    }
+
+    val now = System.currentTimeMillis()
+    val isPaused = settingsState.ghostModePauseEndTime > now
+    val allowedVipCount = remember(settingsState.allowedStarredDndContacts, settingsState.vipCallers) {
+        val raw = settingsState.allowedStarredDndContacts.ifBlank { settingsState.vipCallers }
+        raw.split(",").map { it.trim() }.count { it.isNotEmpty() }
+    }
+
+    val focusRemainingMins = remember(settingsState.autoReplyAutoOffUntil, settingsState.ghostModeAutoOffUntil, settingsState.autoRespondWhatsapp, settingsState.ghostMode) {
+        val maxUntil = maxOf(settingsState.autoReplyAutoOffUntil, settingsState.ghostModeAutoOffUntil)
+        if ((settingsState.autoRespondWhatsapp || settingsState.ghostMode) && maxUntil > now) {
+            ((maxUntil - now) / 60_000L).toInt().coerceAtLeast(1)
+        } else 0
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(top = 16.dp, start = 18.dp, end = 18.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        // 1. Command Center Status Banner (Architect Slate / Obsidian Glass)
+        item {
+            val allPermissionsReady = hasDndAccess && hasNotificationListener && hasCallScreeningRole
+            val activeShieldsCount = listOf(
+                settingsState.autoRespondWhatsapp,
+                settingsState.ghostMode && !isPaused,
+                settingsState.simDndMode != "OFF",
+                settingsState.overrideDnd
+            ).count { it }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(4.dp, RoundedCornerShape(22.dp), spotColor = Color.Black.copy(alpha = 0.08f))
+                    .border(
+                        1.2.dp,
+                        if (allPermissionsReady) Color(0xFF10B981).copy(alpha = 0.45f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+                        RoundedCornerShape(22.dp)
+                    ),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .ambientTopGlow(
+                            color = if (allPermissionsReady) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                            alpha = 0.14f
+                        )
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .background(
+                                    if (allPermissionsReady) Color(0xFF10B981).copy(alpha = 0.15f)
+                                    else MaterialTheme.colorScheme.primaryContainer,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (allPermissionsReady) Color(0xFF10B981).copy(alpha = 0.35f)
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                    RoundedCornerShape(14.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (allPermissionsReady) Icons.Rounded.VerifiedUser else Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = if (allPermissionsReady) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (allPermissionsReady) "Availo Command Center" else "System Setup Readiness",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                LivePulseDot(
+                                    color = if (activeShieldsCount > 0) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                                    isActive = activeShieldsCount > 0
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (allPermissionsReady) {
+                                    if (activeShieldsCount > 0) "$activeShieldsCount Active Shields • 100% On-Device • Zero Cloud"
+                                    else "All Permissions Ready • Tap any Quick Toggle below"
+                                } else {
+                                    "Grant any missing Android access below so all 4 shields can operate."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (!allPermissionsReady) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PermissionCheckRow(
+                                label = "DND & Silent Mode Override",
+                                granted = hasDndAccess,
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        }
+                                    )
+                                }
+                            )
+                            PermissionCheckRow(
+                                label = "Call Screening & Contacts",
+                                granted = hasCallScreeningRole,
+                                onClick = {
+                                    val perms = buildList {
+                                        add(Manifest.permission.READ_CONTACTS)
+                                        add(Manifest.permission.ANSWER_PHONE_CALLS)
+                                        add(Manifest.permission.READ_PHONE_STATE)
+                                        add(Manifest.permission.READ_CALL_LOG)
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            add(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    }.toTypedArray()
+                                    runtimePermLauncher.launch(perms)
+                                }
+                            )
+                            PermissionCheckRow(
+                                label = "WhatsApp Notification Quick-Reply",
+                                granted = hasNotificationListener,
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        }
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
             }
-        )
-    }
-
-    if (showRestrictedSettingsGuide) {
-        AlertDialog(
-            onDismissRequest = { showRestrictedSettingsGuide = false },
-            icon = { Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text("Android 13–16 Sideload Setup") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "On modern Android (13 to 16), sideloaded apps from outside Google Play have their Accessibility and Notification settings restricted by default.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "To allow Availo to screen calls & auto-reply:",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text("1. Tap 'Open App Info' below.", style = MaterialTheme.typography.bodySmall)
-                    Text("2. In the top-right corner, tap the Three Dots (⋮) menu.", style = MaterialTheme.typography.bodySmall)
-                    Text("3. Tap 'Allow restricted settings' and confirm your PIN or fingerprint.", style = MaterialTheme.typography.bodySmall)
-                    Text("4. Return here to enjoy fully automated background protection.", style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    showRestrictedSettingsGuide = false
-                    val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = android.net.Uri.parse("package:${context.packageName}")
-                    }
-                    context.startActivity(intent)
-                }) {
-                    Text("Open App Info")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestrictedSettingsGuide = false }) {
-                    Text("Got It")
-                }
-            }
-        )
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-
-        // Developer Info State
-        var showDeveloperInfo by remember { mutableStateOf(false) }
-        
-        if (showDeveloperInfo) {
-            AlertDialog(
-                onDismissRequest = { showDeveloperInfo = false },
-                icon = { Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                title = { Text("About the Developer") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            com.example.config.AppConfig.getDeveloperBio(context),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider()
-                        Text(
-                            "Core Features:",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            """• Ghost Mode & Call Guard
-• Silent VIP Bypass
-• WhatsApp Auto-Responder""",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showDeveloperInfo = false
-                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.example.config.AppConfig.getRepoUrl(context)))
-                        context.startActivity(intent)
-                    }) {
-                        Text("View on GitHub")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeveloperInfo = false }) {
-                        Text("Close")
-                    }
-                }
-            )
         }
 
-        if (showStarredDialog) {
-            StarredContactsDialog(
-                currentAllowed = settingsState.allowedStarredDndContacts.ifBlank { settingsState.vipCallers },
-                currentMode = settingsState.starredDndSelectionMode,
-                onDismiss = { showStarredDialog = false },
-                onSave = { newAllowed, newMode ->
-                    settingsViewModel.updateAllowedStarredDndContacts(newAllowed)
-                    settingsViewModel.updateStarredDndSelectionMode(newMode)
-                    settingsViewModel.updateVipCallers(newAllowed)
-                    scope.launch { snackbarHostState.showSnackbar("Starred VIP list updated!") }
-                }
-            )
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 16.dp, start = 24.dp, end = 24.dp, bottom = 100.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            item {
+        // 1B. Instant Fluid Quick-Toggles Deck (Synced with Home Screen Widget)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            "Command Center",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            "Real-time call protection, VIPs & automations",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = { showDeveloperInfo = true },
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), CircleShape)
-                            .size(38.dp)
+                    Text(
+                        text = "Instant Focus Deck",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
                     ) {
-                        Icon(
-                            Icons.Rounded.Info,
-                            contentDescription = "About Availo",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = "Synced with Home Widget",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
-            }
 
-            
-            // System Readiness & Modern Android Diagnostics Hub
-            item {
-                if (isIgnoringBatteryOptimizations && isCallScreeningRoleHeld && hasTelephonyPermissions) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(2.dp, RoundedCornerShape(16.dp)),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FluidQuickToggleTile(
+                        title = "WA Auto-Reply",
+                        status = if (settingsState.autoRespondWhatsapp) "ACTIVE" else "OFF",
+                        isActive = settingsState.autoRespondWhatsapp,
+                        icon = Icons.Rounded.Quickreply,
+                        accentColor = Color(0xFF10B981),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val next = !settingsState.autoRespondWhatsapp
+                            val repo = (context.applicationContext as ShieldApplication).container.settingsRepository
+                            if (next) {
+                                scope.launch { repo.updateLong(SettingsRepository.FOCUS_SESSION_START_TIME, System.currentTimeMillis()) }
+                                if (!hasNotificationListener) {
+                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                }
+                                settingsViewModel.updateAutoRespondWhatsapp(true)
+                                scope.launch { snackbarHostState.showSnackbar("WhatsApp Auto-Reply enabled") }
+                            } else {
+                                val startMs = repo.getLongSync(SettingsRepository.FOCUS_SESSION_START_TIME, 0L)
+                                settingsViewModel.updateAutoRespondWhatsapp(false)
+                                settingsViewModel.setAutoReplyAutoOffMinutes(0)
+                                com.example.shield.FocusRecapHelper.postRecapIfNeeded(context, startMs, "WhatsApp Auto-Reply Ended")
+                                scope.launch { snackbarHostState.showSnackbar("WhatsApp Auto-Reply paused") }
+                            }
+                        }
+                    )
+
+                    FluidQuickToggleTile(
+                        title = "Call Guard",
+                        status = if (settingsState.ghostMode && !isPaused) "BLOCKING" else "OFF",
+                        isActive = settingsState.ghostMode && !isPaused,
+                        icon = Icons.Rounded.PhoneDisabled,
+                        accentColor = Color(0xFFF43F5E),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val next = !settingsState.ghostMode
+                            if (next && !hasCallScreeningRole) {
+                                runtimePermLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.READ_CONTACTS,
+                                        Manifest.permission.ANSWER_PHONE_CALLS,
+                                        Manifest.permission.READ_PHONE_STATE,
+                                        Manifest.permission.READ_CALL_LOG
+                                    )
+                                )
+                            }
+                            settingsViewModel.updateGhostMode(next)
+                            if (!next) settingsViewModel.setGhostModeAutoOffMinutes(0)
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (next) "Call Guard: Rejecting unknown numbers" else "Call Guard turned off"
+                                )
+                            }
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val isSimMuted = settingsState.simDndMode != "OFF"
+                    FluidQuickToggleTile(
+                        title = "SIM ${settingsState.simDndTargetSlot + 1} DND",
+                        status = if (isSimMuted) settingsState.simDndMode else "RING NORMAL",
+                        isActive = isSimMuted,
+                        icon = Icons.Rounded.SimCard,
+                        accentColor = Color(0xFF0284C7),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val nextMode = if (isSimMuted) "OFF" else "SILENCE"
+                            settingsViewModel.updateSimDndMode(nextMode)
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (nextMode != "OFF") "SIM ${settingsState.simDndTargetSlot + 1} silenced (other SIM stays open)"
+                                    else "Both SIM 1 & SIM 2 ringing normally"
+                                )
+                            }
+                        }
+                    )
+
+                    val is1hFocusActive = focusRemainingMins > 0
+                    FluidQuickToggleTile(
+                        title = "1h Deep Focus",
+                        status = if (is1hFocusActive) "${focusRemainingMins}m LEFT" else "1-TAP START",
+                        isActive = is1hFocusActive,
+                        icon = Icons.Rounded.Bolt,
+                        accentColor = Color(0xFFD97706),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val repo = (context.applicationContext as ShieldApplication).container.settingsRepository
+                            if (is1hFocusActive) {
+                                val startMs = repo.getLongSync(SettingsRepository.FOCUS_SESSION_START_TIME, 0L)
+                                settingsViewModel.updateAutoRespondWhatsapp(false)
+                                settingsViewModel.updateGhostMode(false)
+                                settingsViewModel.setAutoReplyAutoOffMinutes(0)
+                                settingsViewModel.setGhostModeAutoOffMinutes(0)
+                                com.example.shield.FocusRecapHelper.postRecapIfNeeded(context, startMs, "1h Focus Session Ended")
+                                scope.launch { snackbarHostState.showSnackbar("1-Hour Deep Focus ended") }
+                            } else {
+                                scope.launch { repo.updateLong(SettingsRepository.FOCUS_SESSION_START_TIME, System.currentTimeMillis()) }
+                                settingsViewModel.updateAutoRespondWhatsapp(true)
+                                settingsViewModel.updateGhostMode(true)
+                                settingsViewModel.setAutoReplyAutoOffMinutes(60)
+                                settingsViewModel.setGhostModeAutoOffMinutes(60)
+                                scope.launch { snackbarHostState.showSnackbar("⚡ 1h Deep Focus active (WA Reply + Call Guard)") }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        // 2. Live Counters Row (Tap any counter to open Reports)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StatCard(
+                    title = "Calls Dropped",
+                    value = callsDroppedCount.toString(),
+                    icon = Icons.Rounded.PhoneDisabled,
+                    color = Color(0xFFE11D48),
+                    modifier = Modifier.weight(1f),
+                    onClick = { navController.navigate(Screen.Reports.route) }
+                )
+                StatCard(
+                    title = "WA Replies",
+                    value = repliesSentCount.toString(),
+                    icon = Icons.Rounded.Quickreply,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                    onClick = { navController.navigate(Screen.Reports.route) }
+                )
+                StatCard(
+                    title = "VIP Ring-Through",
+                    value = vipBypassCount.toString(),
+                    icon = Icons.Rounded.Star,
+                    color = Color(0xFFD97706),
+                    modifier = Modifier.weight(1f),
+                    onClick = { navController.navigate(Screen.Reports.route) }
+                )
+            }
+        }
+
+        // 2B. Home Screen Widgets Studio (With Live Mini-Preview & 1-Tap Pin)
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(4.dp, RoundedCornerShape(22.dp), spotColor = Color.Black.copy(alpha = 0.08f))
+                    .border(
+                        1.2.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+                        RoundedCornerShape(22.dp)
+                    ),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .ambientTopGlow(MaterialTheme.colorScheme.primary, alpha = 0.12f)
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape),
+                                    .size(40.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(11.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(11.dp)),
                                 contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("System Protection: Optimal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text("Call Screener active • Background unrestricted • Android 16 ready", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { showRestrictedSettingsGuide = true }) {
-                                Icon(Icons.Rounded.HelpOutline, contentDescription = "Sideload Help", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                } else {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(6.dp, RoundedCornerShape(20.dp)),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(24.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Action Required for Android 14–16", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
-                                    Text("Modern Android requires explicit permissions to stop system kills and enable silent call screening.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f))
-                                }
-                            }
-                            
-                            HorizontalDivider(color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.2f))
-
-                            // 1. Call Screening Role
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !isCallScreeningRoleHeld) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Call Screening Role", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
-                                        Text("Required to drop incoming spam before phone rings", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f))
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    FilledTonalButton(
-                                        onClick = {
-                                            val roleManager = context.getSystemService(android.content.Context.ROLE_SERVICE) as? RoleManager
-                                            val intent = roleManager?.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
-                                            if (intent != null) roleManagerLauncher.launch(intent)
-                                        },
-                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.onErrorContainer, contentColor = MaterialTheme.colorScheme.errorContainer)
-                                    ) {
-                                        Text("Set Role", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                            }
-
-                            // 2. Battery Optimization
-                            if (!isIgnoringBatteryOptimizations) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Unrestricted Battery", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
-                                        Text("Prevents Android Doze from killing Silent Guard", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f))
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    FilledTonalButton(
-                                        onClick = {
-                                            val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                                data = android.net.Uri.parse("package:${context.packageName}")
-                                            }
-                                            context.startActivity(intent)
-                                        },
-                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.onErrorContainer, contentColor = MaterialTheme.colorScheme.errorContainer)
-                                    ) {
-                                        Text("Allow", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                            }
-
-                            // 3. Telephony & Contacts
-                            if (!hasTelephonyPermissions) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Phone & Contacts Access", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
-                                        Text("Needed for caller screening & VIP contact detection", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f))
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    FilledTonalButton(
-                                        onClick = {
-                                            val perms = mutableListOf(
-                                                Manifest.permission.READ_CALL_LOG,
-                                                Manifest.permission.READ_CONTACTS,
-                                                Manifest.permission.READ_PHONE_STATE
-                                            )
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) perms.add(Manifest.permission.ANSWER_PHONE_CALLS)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
-                                            systemPermissionsLauncher.launch(perms.toTypedArray())
-                                        },
-                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.onErrorContainer, contentColor = MaterialTheme.colorScheme.errorContainer)
-                                    ) {
-                                        Text("Grant", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                            }
-
-                            // Android 13-16 Sideload Helper link
-                            TextButton(
-                                onClick = { showRestrictedSettingsGuide = true },
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Icon(Icons.Rounded.HelpOutline, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sideloaded APK Setup Guide", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 1. Silent Guard Hero Card
-            item {
-                val isGhostActive = settingsState.ghostMode
-                val heroGradient = if (isGhostActive) {
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF064E3B), // Deep Emerald
-                            Color(0xFF0F766E), // Teal 700
-                            Color(0xFF134E4A)
-                        )
-                    )
-                } else {
-                    Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.surfaceVariant,
-                            MaterialTheme.colorScheme.surface
-                        )
-                    )
-                }
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(24.dp), spotColor = if (isGhostActive) Color(0xFF10B981).copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.08f))
-                        .border(
-                            1.dp,
-                            if (isGhostActive) Color(0xFF10B981).copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                            RoundedCornerShape(24.dp)
-                        ),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
-                    Box(modifier = Modifier.background(heroGradient).padding(22.dp).fillMaxWidth()) {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Status Pill
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isGhostActive) Color(0xFF10B981).copy(alpha = 0.22f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        1.dp,
-                                        if (isGhostActive) Color(0xFF10B981) else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .background(
-                                                    if (isGhostActive) Color(0xFF34D399) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                                    CircleShape
-                                                )
-                                        )
-                                        Text(
-                                            text = if (isGhostActive) "SILENT GUARD ACTIVE" else "STANDBY",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isGhostActive) Color(0xFFA7F3D0) else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                if (isGhostActive) {
-                                    Text(
-                                        text = "100% On-Device",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFA7F3D0).copy(alpha = 0.8f)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(18.dp))
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .background(
-                                            if (isGhostActive) Color.White.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                            RoundedCornerShape(14.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isGhostActive) Icons.Rounded.Security else Icons.Rounded.Shield,
-                                        contentDescription = null,
-                                        tint = if (isGhostActive) Color.White else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isGhostActive) "Silent Guard Active" else "Availo Silent Guard",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isGhostActive) Color.White else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = if (isGhostActive) "Silently deflecting non-VIP callers before phone rings. Peace of mind is on." else "Deflect unsaved callers & spammers instantly before ringing.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (isGhostActive) Color.White.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 18.sp
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            Button(
-                                onClick = { 
-                                    if (!settingsState.ghostMode) {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                            val roleManager = context.getSystemService(android.content.Context.ROLE_SERVICE) as RoleManager
-                                            if (!roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
-                                                val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
-                                                roleManagerLauncher.launch(intent)
-                                            } else {
-                                                settingsViewModel.updateGhostMode(true)
-                                            }
-                                        } else {
-                                            settingsViewModel.updateGhostMode(true)
-                                        }
-                                    } else {
-                                        settingsViewModel.updateGhostMode(false)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isGhostActive) Color(0xFFE11D48) else MaterialTheme.colorScheme.primary,
-                                    contentColor = Color.White
-                                )
                             ) {
                                 Icon(
-                                    if (isGhostActive) Icons.Rounded.NotificationsOff else Icons.Rounded.NotificationsActive, 
+                                    Icons.Rounded.Widgets,
                                     contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
                                 Text(
-                                    if (isGhostActive) "Turn Off Silent Guard" else "Activate Silent Guard", 
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
+                                    "Home Screen Widgets",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "Control WA Reply, Call Guard & SIM DND from your wallpaper",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
-                }
-            }
 
-            // 4. The Vault (VIPs & Rules) Title
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "The Vault (VIPs & Rules)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                
-            }
-            // 3. Smart DND Section (Structured, No big toggle)
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp).fillMaxWidth()
+                    // Mini Live Widget Preview Strip (Shows live state of the 4 widget pills)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF0F172A),
+                        border = BorderStroke(1.dp, Color(0xFF334155))
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Box(
-                                modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.DoNotDisturbOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Smart Silent Mode", 
-                                     style = MaterialTheme.typography.titleMedium, 
-                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Switch(
-                                checked = settingsState.overrideDnd,
-                                onCheckedChange = { isChecked ->
-                                    if (isChecked) {
-                                        val nm = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                                        if (!nm.isNotificationPolicyAccessGranted) {
-                                            val intent = android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-                                            try {
-                                                notificationPolicyLauncher.launch(intent)
-                                            } catch (e: Exception) {
-                                                e.printStackTrace()
-                                            }
-                                        } else {
-                                            settingsViewModel.updateOverrideDnd(true)
-                                        }
-                                    } else {
-                                        settingsViewModel.updateOverrideDnd(false)
-                                    }
-                                },
-                                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
-                            )
-                        }
-                        
-                        Spacer(modifier = Modifier.height(16.dp))
-                        
-                        Text(
-                            "Silences all incoming calls except your important contacts.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 20.sp
-                        )
-                        
-                        Spacer(modifier = Modifier.height(24.dp))
-                        
-                        // VIPs List & Granular Starred Filter
-                        val activeVips = remember(settingsState.allowedStarredDndContacts, settingsState.vipCallers) {
-                            val raw = settingsState.allowedStarredDndContacts.ifBlank { settingsState.vipCallers }
-                            raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(
-                                    "Allowed Starred & VIPs",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    if (settingsState.starredDndSelectionMode == "ALL_STARRED") "Mode: All Starred Contacts bypass DND"
-                                    else "Mode: Specific chosen Starred contacts only",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFFFB300).copy(alpha = 0.15f),
-                                modifier = Modifier.clickable { showStarredDialog = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Change Mode", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
-                                }
-                            }
+                            WidgetMiniChip("WA Reply", settingsState.autoRespondWhatsapp, Color(0xFF10B981))
+                            WidgetMiniChip("Calls", settingsState.ghostMode && !isPaused, Color(0xFFF43F5E))
+                            WidgetMiniChip("SIM ${settingsState.simDndTargetSlot + 1}", settingsState.simDndMode != "OFF", Color(0xFF38BDF8))
+                            WidgetMiniChip("1h Focus", focusRemainingMins > 0, Color(0xFFFBBF24))
                         }
-                        
-                        Spacer(modifier = Modifier.height(12.dp))
-                        
-                        if (activeVips.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                WidgetUpdater.refreshAllWidgets(context)
+                                val pinned = WidgetUpdater.requestPinWidget(context, TogglesWidgetProvider::class.java)
+                                if (!pinned) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Long-press your Home Screen -> Widgets -> Availo Command")
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "Pin Toggles",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                WidgetUpdater.refreshAllWidgets(context)
+                                val pinned = WidgetUpdater.requestPinWidget(context, MasterWidgetProvider::class.java)
+                                if (!pinned) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Long-press your Home Screen -> Widgets -> Availo Live Shield")
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "Pin Live Feed",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Live Protection Pillars (Quick-Jump Cards — zero duplicate toggles)
+        item {
+            Text(
+                text = "Active Protection Pillars",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+
+        // Pillar A: DND & VIP Pinhole -> jumps to Screen.Dnd
+        item {
+            val dndSubStatus = buildList {
+                if (settingsState.starredDndSelectionMode == "ALL_STARRED") add("All Starred VIPs")
+                else add("$allowedVipCount Chosen VIPs")
+                if (settingsState.simDndMode != "OFF") {
+                    val modeText = if (settingsState.simDndMode == "REJECT") "Rejected" else "Silenced"
+                    add("SIM ${settingsState.simDndTargetSlot + 1} $modeText")
+                }
+                if (settingsState.overrideDnd) add("2-Call Emergency Ring ON")
+                if (settingsState.calendarSync) add("Calendar Sync ON")
+                if (settingsState.sleepModeEnabled) add("Sleep Schedule ON")
+            }.joinToString(" • ")
+
+            val isDndPillarActive = settingsState.overrideDnd ||
+                    settingsState.calendarSync ||
+                    settingsState.sleepModeEnabled ||
+                    settingsState.simDndMode != "OFF"
+
+            PillarOverviewCard(
+                title = "DND & Starred VIP Pinhole",
+                badgeText = if (isDndPillarActive) "Active" else "Configured",
+                isActive = isDndPillarActive || allowedVipCount > 0,
+                subtitle = dndSubStatus,
+                description = "Silence or reject a specific Work SIM (SIM 1 / SIM 2), allow handpicked Starred VIPs, and let 2-call emergencies break through.",
+                icon = Icons.Rounded.DoNotDisturbOn,
+                accentColor = Color(0xFFD97706),
+                actionLabel = "Configure DND & VIPs",
+                onClick = {
+                    navController.navigate(Screen.Dnd.route) {
+                        popUpTo(navController.graph.startDestinationRoute ?: "dashboard") { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
+        }
+
+        // Pillar B: Call & Network Shield -> jumps to Screen.CallGuard
+        item {
+            val callStatusLabel = when {
+                isPaused -> "Paused (1h Delivery Window)"
+                settingsState.ghostMode -> "Rejecting Unknown Callers"
+                else -> "Normal Ringing"
+            }
+
+            PillarOverviewCard(
+                title = "Call Guard & Internet-Only Radio",
+                badgeText = if (settingsState.ghostMode && !isPaused) "Rejecting Unknown" else if (isPaused) "Paused 1h" else "Standby",
+                isActive = settingsState.ghostMode && !isPaused,
+                subtitle = callStatusLabel,
+                description = "Silently drops unsaved numbers before your phone rings, plus 1-tap Airplane Mode 4G/5G Radio Info launcher.",
+                icon = Icons.Rounded.PhoneDisabled,
+                accentColor = Color(0xFFE11D48),
+                actionLabel = "Open Call & Radio Controls",
+                secondaryActionLabel = "Radio Info",
+                onSecondaryClick = {
+                    val ok = RadioInfoLauncher.launchRadioInfo(context)
+                    if (!ok) {
+                        RadioInfoLauncher.launchDialerWithCode(context)
+                        scope.launch { snackbarHostState.showSnackbar("Opened Dialer with *#*#4636#*#*") }
+                    }
+                },
+                onClick = {
+                    navController.navigate(Screen.CallGuard.route) {
+                        popUpTo(navController.graph.startDestinationRoute ?: "dashboard") { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
+        }
+
+        // Pillar C: WhatsApp & Business Auto-Responder -> jumps to Screen.Connect
+        item {
+            val groupRulesCount = settingsState.numberReplyRules.count { it.isGroup }
+            val contactRulesCount = settingsState.numberReplyRules.count { !it.isGroup }
+            val waSubtitle = buildList {
+                add(if (settingsState.autoRespondWhatsapp) "Auto-Reply ON" else "Auto-Reply OFF")
+                add("${settingsState.autoReplyCooldownMinutes}m Cooldown")
+                add("$contactRulesCount Contact Rules")
+                add("$groupRulesCount Group Rules")
+            }.joinToString(" • ")
+
+            PillarOverviewCard(
+                title = "WhatsApp & Business Auto-Reply",
+                badgeText = if (settingsState.autoRespondWhatsapp) "Active" else "Off",
+                isActive = settingsState.autoRespondWhatsapp,
+                subtitle = waSubtitle,
+                description = "Replies 100% on-device with smart [name] & [back_at] tags, per-chat cooldown, and #urgent emergency alarm.",
+                icon = Icons.Rounded.Quickreply,
+                accentColor = Color(0xFF10B981),
+                actionLabel = "Manage Templates & Rules",
+                onClick = {
+                    navController.navigate(Screen.Connect.route) {
+                        popUpTo(navController.graph.startDestinationRoute ?: "dashboard") { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
+        }
+
+        // 4. Recent Activity Stream (Links directly to Screen.Reports)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Recent Interceptions",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                TextButton(
+                    onClick = {
+                        navController.navigate(Screen.Reports.route) {
+                            popUpTo(navController.graph.startDestinationRoute ?: "dashboard") { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                ) {
+                    Text("View All Reports", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (mainUiState.recentLogs.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    mainUiState.recentLogs.take(5).forEach { log ->
+                        val isSpamOrReject = log.status.contains("SPAM", ignoreCase = true) ||
+                                log.status.contains("BLOCKED", ignoreCase = true) ||
+                                log.status.contains("REJECTED", ignoreCase = true) ||
+                                log.status.contains("DEFLECTED", ignoreCase = true)
+                        val isAutoReply = log.status.contains("REPLY", ignoreCase = true) ||
+                                log.status.contains("WHATSAPP", ignoreCase = true)
+                        val nodeColor = when {
+                            isSpamOrReject -> Color(0xFFE11D48)
+                            isAutoReply -> Color(0xFF10B981)
+                            else -> Color(0xFFD97706)
+                        }
+                        val nodeIcon = when {
+                            isSpamOrReject -> Icons.Rounded.Block
+                            isAutoReply -> Icons.Rounded.Quickreply
+                            else -> Icons.Rounded.Star
+                        }
+
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.05f))
+                                .border(
+                                    1.2.dp,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .fluidClickable {
+                                    navController.navigate(Screen.Reports.route) {
+                                        popUpTo(navController.graph.startDestinationRoute ?: "dashboard") { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(14.dp)
+                                    .fillMaxWidth(),
+                                verticalAlignment = Alignment.Top
                             ) {
-                                activeVips.forEach { vip ->
-                                    InputChip(
-                                        selected = true,
-                                        onClick = { },
-                                        label = { Text(vip.take(24)) },
-                                        colors = InputChipDefaults.inputChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        ),
-                                        trailingIcon = {
-                                            Icon(
-                                                Icons.Default.Close,
-                                                contentDescription = "Remove Contact",
-                                                modifier = Modifier.size(16.dp).clickable {
-                                                    val newList = activeVips.filter { it != vip }.joinToString(",")
-                                                    settingsViewModel.updateAllowedStarredDndContacts(newList)
-                                                    settingsViewModel.updateVipCallers(newList)
-                                                }
-                                            )
-                                        },
-                                        border = null,
-                                        shape = RoundedCornerShape(8.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .background(nodeColor.copy(alpha = 0.14f), CircleShape)
+                                        .border(1.dp, nodeColor.copy(alpha = 0.35f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(nodeIcon, contentDescription = null, tint = nodeColor, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = log.sender.ifBlank { "Unknown Caller" },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val timeFormatted = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(log.timestamp))
+                                        Text(
+                                            text = timeFormatted,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = log.message.ifBlank { log.status },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                                    .padding(14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    if (settingsState.starredDndSelectionMode == "ALL_STARRED") "All contacts starred in your address book will ring through."
-                                    else "Tap 'Filter Starred' below to pick whom to allow through DND.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        }
-                        
-                        Spacer(modifier = Modifier.height(16.dp))
-                        
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { showStarredDialog = true },
-                                modifier = Modifier.weight(1f).height(46.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp)
-                            ) {
-                                Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Filter Starred", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            }
-
-                            OutlinedButton(
-                                onClick = { 
-                                    if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                        contactPickerLauncher.launch(null)
-                                    } else {
-                                        showContactPermissionRationale = true
-                                    }
-                                },
-                                modifier = Modifier.weight(1f).height(46.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add VIP", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            }
                         }
                     }
                 }
-            }
-            
-            // Advanced settings section
-            item {
+            } else {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.05f))
-                        .clickable { showAdvanced = !showAdvanced },
+                        .border(
+                            1.2.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            RoundedCornerShape(16.dp)
+                        ),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Column(modifier = Modifier.padding(20.dp).fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text("Persistent Caller Rules", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Icon(
-                                if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null
-                            )
-                        }
-                        
-                        AnimatedVisibility(
-                            visible = showAdvanced,
-                            enter = expandVertically(),
-                            exit = shrinkVertically()
-                        ) {
-                            Column(modifier = Modifier.padding(top = 16.dp)) {
-                                Text(
-                                    "Allow unknown numbers to bypass silent mode if they call multiple times in a row.", 
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Bypass after", style = MaterialTheme.typography.bodyMedium)
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    var expandedCalls by remember { mutableStateOf(false) }
-                                    Box(
-                                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).clickable {
-                                            expandedCalls = true
-                                        }.padding(horizontal = 16.dp, vertical = 8.dp)
-                                    ) {
-                                        Text("${settingsState.dndThresholdCalls} calls", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                        DropdownMenu(expanded = expandedCalls, onDismissRequest = { expandedCalls = false }) {
-                                            listOf(2, 3, 4, 5).forEach { callCount ->
-                                                DropdownMenuItem(
-                                                    text = { Text("$callCount calls") },
-                                                    onClick = {
-                                                        settingsViewModel.updateDndThresholdCalls(callCount.toString())
-                                                        expandedCalls = false
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                
-                                Spacer(modifier = Modifier.height(12.dp))
-                                
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Within timeframe of", style = MaterialTheme.typography.bodyMedium)
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    var expandedMins by remember { mutableStateOf(false) }
-                                    Box(
-                                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).clickable {
-                                            expandedMins = true
-                                        }.padding(horizontal = 16.dp, vertical = 8.dp)
-                                    ) {
-                                        Text("${settingsState.dndTimeframeMinutes} mins", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                        DropdownMenu(expanded = expandedMins, onDismissRequest = { expandedMins = false }) {
-                                            listOf(1, 2, 3, 5, 10, 15).forEach { mins ->
-                                                DropdownMenuItem(
-                                                    text = { Text("$mins mins") },
-                                                    onClick = {
-                                                        settingsViewModel.updateDndTimeframeMinutes(mins.toString())
-                                                        expandedMins = false
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            
-                        
-                        // 2. Activity Overview / Reports
-            // 2. Activity Overview / Reports (Connected to Real Database Metrics)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StatCard(
-                        title = "Calls Deflected",
-                        value = settingsState.spamBlockedCount.toString(),
-                        icon = Icons.Rounded.Security,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                        onClick = { navController.navigate(Screen.Protect.route) }
-                    )
-                    StatCard(
-                        title = "Tasks Today",
-                        value = mainUiState.tasksToday.toString(),
-                        icon = Icons.Rounded.Schedule,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                        onClick = { navController.navigate(Screen.Schedule.route) }
-                    )
-                    StatCard(
-                        title = "Total Events",
-                        value = mainUiState.totalForwarded.toString(),
-                        icon = Icons.Rounded.ReceiptLong,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.weight(1f),
-                        onClick = { navController.navigate(Screen.Connect.route) }
-                    )
-                }
-            }
-
-            // 3. Real Interactive Telephony & Protection Timeline
-            item {
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Live Activity Stream",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    if (mainUiState.recentLogs.isNotEmpty()) {
-                        TextButton(onClick = { navController.navigate(Screen.Connect.route) }) {
-                            Text("View All", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-
-                if (mainUiState.recentLogs.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        mainUiState.recentLogs.take(5).forEach { log ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    val isSpam = log.status.contains("SPAM", ignoreCase = true) || log.status.contains("BLOCKED", ignoreCase = true)
-                                    val isAutoReply = log.status.contains("REPLY", ignoreCase = true) || log.status.contains("AUTO", ignoreCase = true)
-                                    val nodeColor = if (isSpam) MaterialTheme.colorScheme.error else if (isAutoReply) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-                                    val nodeIcon = if (isSpam) Icons.Rounded.Block else if (isAutoReply) Icons.Rounded.Quickreply else Icons.Rounded.Notifications
-
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .background(nodeColor.copy(alpha = 0.12f), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(nodeIcon, contentDescription = null, tint = nodeColor, modifier = Modifier.size(18.dp))
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = log.sender.ifBlank { "Unknown Caller" },
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            val timeFormatted = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault()).format(java.util.Date(log.timestamp))
-                                            Text(
-                                                text = timeFormatted,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = log.message.ifBlank { log.status },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("No Recent Events", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text("Calls screened, auto-replies sent, and scheduled tasks will stream here live.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                "No Recent Intercepts Yet",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "Rejected unknown calls, WhatsApp auto-replies, and Starred VIP breakthroughs will appear here live.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -1153,51 +892,370 @@ fun DashboardScreen(
     }
 }
 
+@Composable
+private fun WidgetMiniChip(
+    label: String,
+    isActive: Boolean,
+    accentColor: Color
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .background(
+                if (isActive) accentColor.copy(alpha = 0.22f) else Color(0xFF1E293B),
+                RoundedCornerShape(8.dp)
+            )
+            .border(
+                1.dp,
+                if (isActive) accentColor.copy(alpha = 0.65f) else Color(0xFF334155),
+                RoundedCornerShape(8.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(if (isActive) accentColor else Color(0xFF64748B), CircleShape)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            fontWeight = FontWeight.Bold,
+            color = if (isActive) Color.White else Color(0xFF94A3B8),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun FluidQuickToggleTile(
+    title: String,
+    status: String,
+    isActive: Boolean,
+    icon: ImageVector,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isActive) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "tileBgColor"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isActive) accentColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "tileBorderColor"
+    )
+
+    Surface(
+        modifier = modifier
+            .shadow(if (isActive) 5.dp else 2.dp, RoundedCornerShape(18.dp), spotColor = Color.Black.copy(alpha = 0.08f))
+            .border(1.2.dp, borderColor, RoundedCornerShape(18.dp))
+            .fluidClickable(pressedScale = 0.96f, onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = bgColor
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 13.dp, vertical = 13.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(
+                            if (isActive) accentColor.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surfaceVariant,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .border(
+                            1.dp,
+                            if (isActive) accentColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                            RoundedCornerShape(10.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isActive) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isActive) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+            LivePulseDot(color = accentColor, isActive = isActive, size = 7.dp)
+        }
+    }
+}
+
+@Composable
+private fun PermissionCheckRow(
+    label: String,
+    granted: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = if (granted) Color(0xFF10B981).copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(
+            1.dp,
+            if (granted) Color(0xFF10B981).copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(
+                    imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = if (granted) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (!granted) {
+                Button(
+                    onClick = onClick,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Text("Grant", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF10B981).copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = "READY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF059669),
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PillarOverviewCard(
+    title: String,
+    badgeText: String,
+    isActive: Boolean,
+    subtitle: String,
+    description: String,
+    icon: ImageVector,
+    accentColor: Color,
+    actionLabel: String,
+    secondaryActionLabel: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(4.dp, RoundedCornerShape(22.dp), spotColor = Color.Black.copy(alpha = 0.07f))
+            .border(
+                1.2.dp,
+                if (isActive) accentColor.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+                RoundedCornerShape(22.dp)
+            )
+            .fluidClickable { onClick() },
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .ambientTopGlow(accentColor, alpha = if (isActive) 0.14f else 0.08f)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .border(1.dp, accentColor.copy(alpha = 0.32f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(22.dp))
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isActive) accentColor.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isActive) accentColor.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        LivePulseDot(color = accentColor, isActive = isActive, size = 6.dp)
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isActive) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 18.sp
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = onClick,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                if (secondaryActionLabel != null && onSecondaryClick != null) {
+                    OutlinedButton(
+                        onClick = onSecondaryClick,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    ) {
+                        Icon(Icons.Rounded.SignalCellularAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(secondaryActionLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun StatCard(
-    title: String, 
-    value: String, 
-    icon: androidx.compose.ui.graphics.vector.ImageVector, 
-    color: Color, 
+    title: String,
+    value: String,
+    icon: ImageVector,
+    color: Color,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
     Card(
         modifier = modifier
-            .shadow(3.dp, RoundedCornerShape(16.dp), spotColor = Color.Black.copy(alpha = 0.05f))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .shadow(3.dp, RoundedCornerShape(18.dp), spotColor = Color.Black.copy(alpha = 0.07f))
+            .border(1.2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
+            .then(if (onClick != null) Modifier.fluidClickable { onClick() } else Modifier)
             .semantics { contentDescription = "$title is $value" },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp).fillMaxWidth(),
+            modifier = Modifier
+                .ambientTopGlow(color, alpha = 0.12f)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .fillMaxWidth(),
             horizontalAlignment = Alignment.Start
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .background(color.copy(alpha = 0.12f), RoundedCornerShape(8.dp)),
+                    .size(34.dp)
+                    .background(color.copy(alpha = 0.14f), RoundedCornerShape(9.dp))
+                    .border(1.dp, color.copy(alpha = 0.32f), RoundedCornerShape(9.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(17.dp))
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                value, 
-                style = MaterialTheme.typography.titleLarge, 
-                fontWeight = FontWeight.ExtraBold, 
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                title, 
-                style = MaterialTheme.typography.labelSmall, 
-                color = MaterialTheme.colorScheme.onSurfaceVariant, 
+                title,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -50,18 +50,21 @@ class SleepSyncWorker(appContext: Context, workerParams: WorkerParameters) :
             if (isSleeping) {
                 if (!ghostModeBase) {
                     Log.d("SleepSyncWorker", "Sleep time started. Activating Ghost Mode.")
+                    settingsRepo.updateLong(SettingsRepository.FOCUS_SESSION_START_TIME, System.currentTimeMillis())
                     settingsRepo.updateBoolean(SettingsRepository.GHOST_MODE, true)
                     settingsRepo.updateBoolean(SettingsRepository.SLEEP_GHOST_MODE_ACTIVE, true)
                 }
             } else {
                 // If sleep time ended and Sleep mode was the one that activated Ghost Mode, turn it off
                 if (wasActivatedBySleep) {
+                    val startMs = settingsRepo.getLongSync(SettingsRepository.FOCUS_SESSION_START_TIME, 0L)
                     settingsRepo.updateBoolean(SettingsRepository.SLEEP_GHOST_MODE_ACTIVE, false)
                     val isCalendarGhostMode = settingsRepo.calendarGhostModeActive.first()
                     if (!isCalendarGhostMode) {
                         Log.d("SleepSyncWorker", "Sleep time ended. Deactivating Ghost Mode.")
                         settingsRepo.updateBoolean(SettingsRepository.GHOST_MODE, false)
                     }
+                    FocusRecapHelper.postRecapIfNeeded(applicationContext, startMs, "Good Morning • Sleep Recap")
                 }
             }
 

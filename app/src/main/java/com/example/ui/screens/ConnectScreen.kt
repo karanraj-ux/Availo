@@ -12,6 +12,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Quickreply
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -46,61 +48,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.MainViewModel
 import com.example.data.repository.NumberReplyRule
+import com.example.ui.theme.ambientTopGlow
 import com.example.ui.viewmodels.SettingsViewModel
 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConnectScreen(viewModel: MainViewModel) {
-    var selectedTab by remember { mutableStateOf(0) }
-    
-    Column(modifier = Modifier.fillMaxSize()) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-        ) {
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.primary,
-                indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                },
-                divider = {}
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Rounded.Quickreply, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    text = { Text("Auto-Reply", fontWeight = FontWeight.Bold) },
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    text = { Text("Forwarding", fontWeight = FontWeight.Bold) },
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        
-        if (selectedTab == 0) {
-            AutoReplyTab(viewModel)
-        } else {
-            ForwardingTab(viewModel)
-        }
-    }
+    AutoReplyTab(viewModel)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -211,11 +166,26 @@ fun AutoReplyTab(viewModel: MainViewModel) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(6.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
+                    .shadow(6.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.05f))
+                    .border(
+                        1.2.dp,
+                        if (settingsState.autoRespondWhatsapp) Color(0xFF10B981).copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+                        RoundedCornerShape(24.dp)
+                    ),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(
+                    modifier = Modifier
+                        .then(
+                            if (settingsState.autoRespondWhatsapp)
+                                Modifier.ambientTopGlow(Color(0xFF10B981), alpha = 0.14f)
+                            else Modifier
+                        )
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
@@ -230,12 +200,18 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "WhatsApp & Business Auto-Reply",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "WhatsApp & Business Auto-Reply",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                com.example.ui.theme.LivePulseDot(
+                                    color = Color(0xFF25D366),
+                                    isActive = settingsState.autoRespondWhatsapp
+                                )
+                            }
                             Text(
                                 if (settingsState.autoRespondWhatsapp) "Active • Responds using on-device rules" else "Paused • Tap switch to activate",
                                 style = MaterialTheme.typography.bodySmall,
@@ -245,7 +221,14 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                         Switch(
                             checked = settingsState.autoRespondWhatsapp,
                             onCheckedChange = { isChecked ->
+                                val repo = (context.applicationContext as com.example.ShieldApplication).container.settingsRepository
                                 if (isChecked) {
+                                    scope.launch {
+                                        repo.updateLong(
+                                            com.example.data.repository.SettingsRepository.FOCUS_SESSION_START_TIME,
+                                            System.currentTimeMillis()
+                                        )
+                                    }
                                     val notifEnabled = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
                                     if (notifEnabled) {
                                         settingsViewModel.updateAutoRespondWhatsapp(true)
@@ -255,42 +238,268 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                         settingsViewModel.updateAutoRespondWhatsapp(true)
                                     }
                                 } else {
+                                    val startMs = repo.getLongSync(com.example.data.repository.SettingsRepository.FOCUS_SESSION_START_TIME, 0L)
                                     settingsViewModel.updateAutoRespondWhatsapp(false)
+                                    settingsViewModel.setAutoReplyAutoOffMinutes(0)
+                                    com.example.shield.FocusRecapHelper.postRecapIfNeeded(context, startMs, "WhatsApp Auto-Reply Ended")
                                 }
                             },
                             colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF25D366))
                         )
                     }
 
-                    if (!settingsState.autoRespondWhatsapp) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    // Auto-Off Countdown Pills (30m • 1h • 2h • Always)
+                    if (settingsState.autoRespondWhatsapp) {
+                        val now = System.currentTimeMillis()
+                        val remainingMins = if (settingsState.autoReplyAutoOffUntil > now) {
+                            ((settingsState.autoReplyAutoOffUntil - now) / 60000L).toInt().coerceAtLeast(1)
+                        } else 0
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    "Turn on WhatsApp Auto-Reply to automatically respond to messages based on your custom rules below.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    "Auto-Off Timer:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (remainingMins > 0) "Turns off in ${remainingMins}m" else "Until turned off",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF075E54),
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    0 to "Always",
+                                    30 to "30m",
+                                    60 to "1h",
+                                    120 to "2h"
+                                ).forEach { (mins, label) ->
+                                    val isSelected = if (mins == 0) remainingMins == 0 else remainingMins in (mins - 29)..mins
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            settingsViewModel.setAutoReplyAutoOffMinutes(mins)
+                                            val msg = if (mins == 0) "Auto-Reply stays active until turned off" else "Auto-Reply will turn off in $label"
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        },
+                                        label = {
+                                            Text(
+                                                label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+
+                    // Who Gets Auto-Replies? (3-Way Audience Selector)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Who Gets Auto-Replies?",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "SAVED_CONTACTS" to "Saved Contacts",
+                                "RULES_ONLY" to "Rules Only",
+                                "EVERYONE" to "Everyone 1-on-1"
+                            ).forEach { (modeKey, modeLabel) ->
+                                val selected = settingsState.autoReplyAudienceMode == modeKey
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { settingsViewModel.updateAutoReplyAudienceMode(modeKey) },
+                                    label = {
+                                        Text(
+                                            modeLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = when (settingsState.autoReplyAudienceMode) {
+                                "RULES_ONLY" -> "Strict Whitelist: Replies ONLY to people & groups listed in your Targeted Rules below."
+                                "EVERYONE" -> "Replies to all 1-on-1 chats (saved contacts + unsaved numbers). Groups stay silent unless in Targeted Rules."
+                                else -> "Replies to saved phonebook contacts + Targeted Rules. Unknown numbers & general groups stay silent."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // Skip Auto-Reply While Using Phone (Screen Unlocked)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Pause While Using Phone",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "Don't send \"I'm away\" replies while your screen is unlocked",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = settingsState.skipReplyWhenScreenOn,
+                                onCheckedChange = { settingsViewModel.updateSkipReplyWhenScreenOn(it) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+
+                    // Default Away Message & Smart [name] / [back_at] Variables
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Default Away Message",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val previewBackAt = remember(
+                                settingsState.autoReplyAutoOffUntil,
+                                settingsState.ghostModeAutoOffUntil,
+                                settingsState.sleepStartHour,
+                                settingsState.sleepEndHour
+                            ) {
+                                val repo = (context.applicationContext as com.example.ShieldApplication).container.settingsRepository
+                                com.example.shield.FocusRecapHelper.resolveBackAtTimeString(context, repo)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF25D366).copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    "[back_at] = $previewBackAt",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF075E54),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(
+                                "💼 Meeting" to "Hi [name], I'm in a meeting until [back_at]. If urgent, reply URGENT.",
+                                "🚗 Driving" to "Hi [name], I'm currently driving and will reply around [back_at].",
+                                "🌙 Sleeping" to "Hi [name], my phone is on silent until [back_at]. Reply URGENT for emergencies.",
+                                "🎯 Focus" to "Hi [name], I'm in deep work right now and will check messages at [back_at]."
+                            ).forEach { (chipLabel, templateText) ->
+                                SuggestionChip(
+                                    onClick = { settingsViewModel.updateStandardReplyMsg(templateText) },
+                                    label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = settingsState.standardReplyMsg,
+                            onValueChange = { settingsViewModel.updateStandardReplyMsg(it) },
+                            label = { Text("Away Message Template") },
+                            supportingText = {
+                                Text("Smart tags: [name] inserts sender's name • [back_at] inserts your return time • || splits into 2 messages")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            minLines = 2,
+                            maxLines = 4
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AssistChip(
+                                onClick = {
+                                    settingsViewModel.updateStandardReplyMsg(
+                                        (settingsState.standardReplyMsg.trimEnd() + " [name]").trim()
+                                    )
+                                },
+                                label = { Text("+ [name]", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            AssistChip(
+                                onClick = {
+                                    settingsViewModel.updateStandardReplyMsg(
+                                        (settingsState.standardReplyMsg.trimEnd() + " [back_at]").trim()
+                                    )
+                                },
+                                label = { Text("+ [back_at]", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            AssistChip(
+                                onClick = {
+                                    settingsViewModel.updateStandardReplyMsg(
+                                        (settingsState.standardReplyMsg.trimEnd() + " || Reply URGENT if it's an emergency.").trim()
+                                    )
+                                },
+                                label = { Text("+ #urgent tip", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) },
+                                shape = RoundedCornerShape(8.dp)
+                            )
                         }
                     }
                 }
             }
         }
 
+
+
         // 2. Targeted Auto-Reply Rules (Specific Contacts & WhatsApp Groups) - Primary Architecture
         item {
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Card(
-                    modifier = Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(4.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.06f))
+                        .border(1.2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.38f), RoundedCornerShape(24.dp)),
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
@@ -307,7 +516,7 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                         .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.Rule, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Rule, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
@@ -318,7 +527,7 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        "Primary responder • 0-spam guarantee",
+                                        "Custom replies • Silent Ignore • VIP Chime",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -336,7 +545,7 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                         }
 
                         Text(
-                            "Configure dedicated auto-replies or ignore rules for specific people or WhatsApp groups. By default, Availo ONLY responds to rules in this list — strangers, banks, and general groups remain completely silent.",
+                            "Create custom auto-replies, silent notification dismissal (Ignore), or silent-mode breakthrough (VIP Allow) for specific people or WhatsApp groups.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -353,7 +562,7 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                         number = "",
                                         isGroup = true,
                                         action = NumberReplyRule.ACTION_REPLY,
-                                        replies = listOf("Currently away in focus mode. Will get back soon!")
+                                        replies = listOf("Hi [name], currently away until [back_at].")
                                     )
                                     showRuleDialog = true
                                 },
@@ -375,7 +584,7 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                         number = "",
                                         isGroup = false,
                                         action = NumberReplyRule.ACTION_REPLY,
-                                        replies = listOf("Currently busy and will get back to you shortly.")
+                                        replies = listOf("Hi [name], I'm busy until [back_at] and will reply soon.")
                                     )
                                     showRuleDialog = true
                                 },
@@ -412,9 +621,10 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                             onClick = {
                                                 editingRule = NumberReplyRule(
                                                     name = chat.title,
-                                                    number = if (chat.isGroup) chat.title else "",
+                                                    number = chat.title,
                                                     isGroup = chat.isGroup,
-                                                    action = NumberReplyRule.ACTION_REPLY
+                                                    action = NumberReplyRule.ACTION_REPLY,
+                                                    replies = listOf("Hi [name], I'm unavailable until [back_at].")
                                                 )
                                                 showRuleDialog = true
                                             },
@@ -454,7 +664,7 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                             .background(Color(0xFF25D366).copy(alpha = 0.15f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.Rule, contentDescription = null, tint = Color(0xFF075E54), modifier = Modifier.size(24.dp))
+                                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Rule, contentDescription = null, tint = Color(0xFF075E54), modifier = Modifier.size(24.dp))
                                     }
                                     Text(
                                         "No Targeted Rules Yet",
@@ -963,12 +1173,12 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                 Button(
                                     onClick = {
                                         val cleanReplies = dlgReplies.map { it.trim() }.filter { it.isNotBlank() }
-                                        val targetId = if (dlgIsGroup) dlgName.trim() else dlgNumber.trim()
-                                        val canSave = (targetId.isNotBlank() || dlgName.isNotBlank()) &&
+                                        val targetId = if (dlgIsGroup) dlgName.trim() else dlgNumber.trim().ifBlank { dlgName.trim() }
+                                        val canSave = targetId.isNotBlank() &&
                                                 (dlgAction != NumberReplyRule.ACTION_REPLY || cleanReplies.isNotEmpty())
                                         if (canSave) {
                                             val newRule = NumberReplyRule(
-                                                number = if (dlgIsGroup) dlgName.trim() else dlgNumber.trim(),
+                                                number = targetId,
                                                 name = dlgName.trim(),
                                                 action = dlgAction,
                                                 replies = if (dlgAction == NumberReplyRule.ACTION_REPLY) cleanReplies else emptyList(),
@@ -979,8 +1189,8 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                                             settingsViewModel.setNumberReplyRules(
                                                 settingsState.numberReplyRules.filterNot {
                                                     (base != null && it.number == base.number && it.name == base.name) ||
-                                                    (!dlgIsGroup && it.number == newRule.number && !it.isGroup) ||
-                                                    (dlgIsGroup && it.name == newRule.name && it.isGroup)
+                                                    (!dlgIsGroup && it.number.equals(newRule.number, ignoreCase = true) && !it.isGroup) ||
+                                                    (dlgIsGroup && it.name.equals(newRule.name, ignoreCase = true) && it.isGroup)
                                                 } + newRule
                                             )
                                             showRuleDialog = false
@@ -1002,499 +1212,206 @@ fun AutoReplyTab(viewModel: MainViewModel) {
                         )
                     }
 
-                    // 3. Fallback Messages for Unlisted Senders (Secondary / Opt-in)
-                    var fallbackExpanded by remember { mutableStateOf(false) }
+                    // 3. Collapsible Advanced Settings (Cooldown, Rate Limits & Unlisted Senders)
+                    var showAdvancedSettings by remember { mutableStateOf(false) }
 
                     Card(
-                        modifier = Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
-                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(3.dp, RoundedCornerShape(20.dp), spotColor = Color.Black.copy(alpha = 0.06f))
+                            .border(1.2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.38f), RoundedCornerShape(20.dp)),
+                        shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
-                        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().clickable { fallbackExpanded = !fallbackExpanded },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showAdvancedSettings = !showAdvancedSettings },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
-                                            .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.AltRoute, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                     }
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
                                     Column {
                                         Text(
-                                            "General Fallback (Unlisted Senders)",
-                                            style = MaterialTheme.typography.titleMedium,
+                                            "Cooldown & Advanced Rate Limits",
+                                            style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
+                                        val cooldownSummary = if (settingsState.autoReplyCooldownMinutes == 0) "Every message" else "${settingsState.autoReplyCooldownMinutes}m cooldown"
                                         Text(
-                                            if (settingsState.fallbackReplyAllWhatsapp || settingsState.fallbackReplyAllSms) "Fallback enabled (during Focus mode)" else "Disabled (Availo is silent to unlisted senders)",
+                                            if (showAdvancedSettings) "Tap to collapse" else "$cooldownSummary • ${if (settingsState.autoReplyHourlyLimitPerContact == 0) "Unlimited" else "${settingsState.autoReplyHourlyLimitPerContact}/hr cap"}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (settingsState.fallbackReplyAllWhatsapp || settingsState.fallbackReplyAllSms) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
                                 Icon(
-                                    if (fallbackExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                    imageVector = if (showAdvancedSettings) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
-                            Text(
-                                "By default, Availo remains silent for unlisted numbers and groups to prevent unwanted messaging. Enable below only if you want an away message sent to any unlisted person during Focus mode.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            AnimatedVisibility(visible = showAdvancedSettings) {
+                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
 
-                            // Opt-In Switch: Fallback WhatsApp
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Reply to unlisted WhatsApp 1-on-1 chats", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text("Sends fallback reply to strangers / unlisted contacts", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(
-                                    checked = settingsState.fallbackReplyAllWhatsapp,
-                                    onCheckedChange = { settingsViewModel.updateFallbackReplyAllWhatsapp(it) }
-                                )
-                            }
-
-                            AnimatedVisibility(visible = fallbackExpanded || settingsState.fallbackReplyAllWhatsapp) {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                                    Text(
-                                        "Fallback Messages by Relationship Tier",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    // VIPs
-                                    OutlinedTextField(
-                                        value = settingsState.vipReplyMsg,
-                                        onValueChange = { settingsViewModel.updateVipReplyMsg(it) },
-                                        label = { Text("Inner Circle (VIP Contacts)") },
-                                        supportingText = { Text("Sent only to numbers you marked as VIP in Availo") },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        minLines = 2,
-                                        maxLines = 4
-                                    )
-
-                                    // Standard Contacts
-                                    OutlinedTextField(
-                                        value = settingsState.standardReplyMsg,
-                                        onValueChange = { 
-                                            settingsViewModel.updateStandardReplyMsg(it)
-                                            settingsViewModel.updateBusyReplyMessage(it)
-                                        },
-                                        label = { Text("Saved Contacts (Address Book)") },
-                                        supportingText = { Text("Sent to any known number saved in your phone") },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        minLines = 2,
-                                        maxLines = 4
-                                    )
-
-                                    // Unknown Strangers
-                                    OutlinedTextField(
-                                        value = settingsState.unknownReplyMsg,
-                                        onValueChange = { settingsViewModel.updateUnknownReplyMsg(it) },
-                                        label = { Text("Unknown Numbers (Strangers / Unsaved)") },
-                                        supportingText = { Text("Sent to unlisted numbers when fallback is enabled") },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        minLines = 2,
-                                        maxLines = 4
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Rate-Limiting & Safety Protocol
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(4.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Safety & Rate-Limiting Rules", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            }
-
-                            // Configurable per-contact hourly limit (Default 3-5, user adjustable)
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    // Per-Chat Cooldown (prevents replying 3 times in 10 seconds to multi-line texts)
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
-                                            "Hourly Reply Limit per Contact",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                        ) {
-                                            Text(
-                                                text = if (settingsState.autoReplyHourlyLimitPerContact == 0) "Unlimited" else "${settingsState.autoReplyHourlyLimitPerContact} / hr",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Text(
-                                        "Controls maximum auto-replies sent to the same sender within 1 hour to prevent message loops. Defaults to 3–5 per contact.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = if (settingsState.autoReplyHourlyLimitPerContact == 0) "Unlimited replies" else "${settingsState.autoReplyHourlyLimitPerContact} per contact / hour",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            FilledTonalIconButton(
-                                                onClick = {
-                                                    val current = settingsState.autoReplyHourlyLimitPerContact
-                                                    if (current > 1) {
-                                                        settingsViewModel.updateAutoReplyHourlyLimitPerContact(current - 1)
-                                                    } else if (current == 1) {
-                                                        settingsViewModel.updateAutoReplyHourlyLimitPerContact(0)
-                                                    }
-                                                },
-                                                modifier = Modifier.size(36.dp)
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.Rounded.Remove, contentDescription = "Decrease limit", modifier = Modifier.size(18.dp))
-                                            }
-                                            Text(
-                                                text = if (settingsState.autoReplyHourlyLimitPerContact == 0) "∞" else "${settingsState.autoReplyHourlyLimitPerContact}",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp)
-                                            )
-                                            FilledTonalIconButton(
-                                                onClick = {
-                                                    val current = settingsState.autoReplyHourlyLimitPerContact
-                                                    if (current == 0) {
-                                                        settingsViewModel.updateAutoReplyHourlyLimitPerContact(1)
-                                                    } else if (current < 100) {
-                                                        settingsViewModel.updateAutoReplyHourlyLimitPerContact(current + 1)
-                                                    }
-                                                },
-                                                modifier = Modifier.size(36.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.Add, contentDescription = "Increase limit", modifier = Modifier.size(18.dp))
-                                            }
-                                        }
-                                    }
-
-                                    val limitOptions = listOf(
-                                        1 to "1",
-                                        3 to "3 (Default)",
-                                        5 to "5",
-                                        10 to "10",
-                                        0 to "No Limit"
-                                    )
-
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-                                    ) {
-                                        limitOptions.forEach { (limitVal, label) ->
-                                             val isSelected = settingsState.autoReplyHourlyLimitPerContact == limitVal
-                                             FilterChip(
-                                                 selected = isSelected,
-                                                 onClick = { settingsViewModel.updateAutoReplyHourlyLimitPerContact(limitVal) },
-                                                 label = { Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
-                                                 colors = FilterChipDefaults.filterChipColors(
-                                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                                 )
-                                             )
-                                         }
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = "• WhatsApp & WA Business: 100% automated replies for direct chats.\n" +
-                                        "• WhatsApp Groups: Completely ignored unless explicitly added to your ruleset.\n" +
-                                        "• Anti-Loop Protection: ${if (settingsState.autoReplyHourlyLimitPerContact == 0) "Unlimited replies allowed" else "Capped at ${settingsState.autoReplyHourlyLimitPerContact} replies per contact/hour"} with duplicate message fingerprinting.\n" +
-                                        "• 100% On-Device: Processed locally through Android Notification Listener with zero cloud telemetry.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 18.sp
-                            )
-                        }
-                    }
-                }
-            }
-        
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ForwardingTab(viewModel: MainViewModel) {
-    val context = LocalContext.current
-    val snackbarHostState = com.example.LocalSnackbarHostState.current
-    var showPrivacyPledge by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val settingsViewModel: SettingsViewModel = viewModel(
-        factory = SettingsViewModel.Factory(
-            (context.applicationContext as com.example.ShieldApplication).container.settingsRepository
-        )
-    )
-    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    
-    val ruleViewModel: com.example.ui.viewmodels.PhoneRuleViewModel = viewModel(
-        factory = com.example.ui.viewmodels.PhoneRuleViewModel.Factory(
-            (context.applicationContext as com.example.ShieldApplication).container.phoneRuleRepository
-        )
-    )
-    val rules by ruleViewModel.rules.collectAsStateWithLifecycle(initialValue = emptyList())
-
-    
-
-
-    val targetPhonePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
-        if (uri != null) {
-            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val hasPhoneIndex = cursor.getColumnIndex(ContactsContract.Contacts.HAS_PHONE_NUMBER)
-                            val idIndex = cursor.getColumnIndex(ContactsContract.Contacts._ID)
-                            
-                            if (hasPhoneIndex >= 0 && idIndex >= 0) {
-                                val hasPhone = cursor.getInt(hasPhoneIndex)
-                                if (hasPhone > 0) {
-                                    val id = cursor.getString(idIndex)
-                                    context.contentResolver.query(
-                                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI, 
-                                        null, 
-                                        ContactsContract.CommonDataKinds.Phone.CONTACT_ID + " = ?", 
-                                        arrayOf(id), 
-                                        null
-                                    )?.use { phones ->
-                                        if (phones.moveToFirst()) {
-                                            val numIndex = phones.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                                            if (numIndex >= 0) {
-                                                val number = phones.getString(numIndex)
-                                                settingsViewModel.updateSmsForwardTarget(number ?: "")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
-        }
-    }
-
-            val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-        if (permissions[Manifest.permission.CALL_PHONE] == true && permissions[Manifest.permission.ANSWER_PHONE_CALLS] == true) {
-            settingsViewModel.updateAutoForwardCalls(true)
-        } else {
-            scope.launch { snackbarHostState.showSnackbar("Call permissions are required to forward calls") }
-        }
-    }
-
-
-    val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-        if (isGranted) {
-            targetPhonePickerLauncher.launch(null)
-        } else {
-            scope.launch { snackbarHostState.showSnackbar("Contacts permission is required to pick a number") }
-        }
-    }
-
-    LazyColumn(
-        contentPadding = PaddingValues(top = 16.dp, start = 24.dp, end = 24.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        
-        // Call Forwarding Section
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.PhoneForwarded, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text("Call Forwarding Rules", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    
-                    Column(modifier = Modifier.padding(top = 16.dp)) {
-                            OutlinedTextField(
-                                value = settingsState.forwardPhone,
-                                onValueChange = { settingsViewModel.updateForwardPhone(it) },
-                                label = { Text("Secondary Phone (Call Forwarding Target)") },
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.clickable { 
-                                        if (!settingsState.autoForwardCalls) {
-                                            if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED || androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                                callPermissionLauncher.launch(arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS))
-                                            } else {
-                                                settingsViewModel.updateAutoForwardCalls(true)
-                                            }
-                                        } else {
-                                            settingsViewModel.updateAutoForwardCalls(false)
-                                        }
-                                    }.padding(16.dp).fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Auto-Forward Unknown Calls", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                        Text("Forwards callers not in Important Contacts to your secondary phone and auto-replies to them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Switch(
-                                        checked = settingsState.autoForwardCalls,
-                                                                                                                        onCheckedChange = { isChecked -> 
-                                            if (isChecked) {
-                                                if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED || androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                                    callPermissionLauncher.launch(arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS))
-                                                } else {
-                                                    settingsViewModel.updateAutoForwardCalls(true)
+                                                Text("Reply Cooldown per Person", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFF25D366).copy(alpha = 0.15f)
+                                                ) {
+                                                    Text(
+                                                        text = if (settingsState.autoReplyCooldownMinutes == 0) "Every Msg" else "${settingsState.autoReplyCooldownMinutes} min",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF075E54),
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    )
                                                 }
-                                            } else {
-                                                settingsViewModel.updateAutoForwardCalls(false)
+                                            }
+
+                                            Text(
+                                                "When someone sends 3 quick texts in a row (\"Hey\", \"Free?\", \"Call me\"), reply once and wait before replying to them again.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                listOf(15 to "15m (Default)", 30 to "30m", 60 to "1h", 0 to "Every Msg").forEach { (mins, label) ->
+                                                    val isSelected = settingsState.autoReplyCooldownMinutes == mins
+                                                    FilterChip(
+                                                        selected = isSelected,
+                                                        onClick = { settingsViewModel.updateAutoReplyCooldownMinutes(mins) },
+                                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                                    )
+                                                }
                                             }
                                         }
-                                    )
+                                    }
+
+                                    // Hourly reply limit stepper
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text("Hourly Reply Cap per Person", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                                ) {
+                                                    Text(
+                                                        text = if (settingsState.autoReplyHourlyLimitPerContact == 0) "Unlimited" else "${settingsState.autoReplyHourlyLimitPerContact} / hr",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            Text(
+                                                "Prevents message ping-pong loops with bots or active chats. Defaults to 3 per hour.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                listOf(1 to "1/hr", 3 to "3 (Default)", 5 to "5/hr", 0 to "No Limit").forEach { (limitVal, label) ->
+                                                    val isSelected = settingsState.autoReplyHourlyLimitPerContact == limitVal
+                                                    FilterChip(
+                                                        selected = isSelected,
+                                                        onClick = { settingsViewModel.updateAutoReplyHourlyLimitPerContact(limitVal) },
+                                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Custom message for Unsaved / Unlisted numbers (when Audience is Everyone 1-on-1)
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text("Reply to Unsaved Numbers (Everyone Mode)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                                    Text("Send away note to unsaved 1-on-1 chats", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                Switch(
+                                                    checked = settingsState.autoReplyAudienceMode == "EVERYONE",
+                                                    onCheckedChange = { enabled ->
+                                                        settingsViewModel.updateAutoReplyAudienceMode(if (enabled) "EVERYONE" else "SAVED_CONTACTS")
+                                                    }
+                                                )
+                                            }
+
+                                            if (settingsState.autoReplyAudienceMode == "EVERYONE") {
+                                                OutlinedTextField(
+                                                    value = settingsState.unknownReplyMsg,
+                                                    onValueChange = { settingsViewModel.updateUnknownReplyMsg(it) },
+                                                    label = { Text("Unsaved Number Message (Optional)") },
+                                                    placeholder = { Text("Leave blank to use Default Away Message") },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    maxLines = 3
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
-
-                            PhoneRulesUI(ruleViewModel)
                         }
-                }
-            }
-        }
-        
-        // Contextual Integrations Card
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(24.dp), spotColor = Color.Black.copy(alpha = 0.05f)),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Column(modifier = Modifier.padding(24.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.AutoAwesome, 
-                            contentDescription = null, 
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            "Contextual Integrations",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
-                    
-                    BenefitRow(
-                        icon = Icons.Rounded.Event,
-                        title = "Calendar Sync (Silent Guard)",
-                        description = "Automatically block all non-VIP calls when you have a busy event on your calendar."
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    BenefitRow(
-                        icon = Icons.Rounded.Videocam,
-                        title = "Deep Work Detection",
-                        description = "Instantly mute calls when you are in a Zoom, Teams, or Meet video conference."
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    BenefitRow(
-                        icon = Icons.Rounded.DirectionsCar,
-                        title = "Drive Mode",
-                        description = "Activate automatic WhatsApp redirect replies when connected to your car's Bluetooth."
-                    )
                 }
             }
-        }
+        
     }
 }
 

@@ -18,16 +18,13 @@ class DeferredSupportFactory(private val context: Context) : SupportSQLiteOpenHe
     }
 }
 
-@Database(entities = [com.example.data.PhoneRuleEntity::class, SmsLogEntity::class, SubscriptionEntity::class, ExpenseEntity::class, ChatMessageEntity::class, com.example.db.CustomRule::class, ScheduledTaskEntity::class], version = 13, exportSchema = false)
+@Database(
+    entities = [SmsLogEntity::class],
+    version = 14,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun smsLogDao(): SmsLogDao
-    
-    abstract fun subscriptionDao(): SubscriptionDao
-    abstract fun expenseDao(): ExpenseDao
-    abstract fun chatMessageDao(): ChatMessageDao
-    abstract fun customRuleDao(): com.example.db.CustomRuleDao
-    abstract fun phoneRuleDao(): com.example.data.PhoneRuleDao
-    abstract fun scheduledTaskDao(): ScheduledTaskDao
 
     companion object {
         @Volatile
@@ -36,15 +33,15 @@ abstract class AppDatabase : RoomDatabase() {
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val factory = DeferredSupportFactory(context)
-                
+
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "sms_forwarder_database"
                 )
-                .openHelperFactory(factory)
-                .fallbackToDestructiveMigration(true)
-                .build()
+                    .openHelperFactory(factory)
+                    .fallbackToDestructiveMigration(true)
+                    .build()
                 INSTANCE = instance
                 instance
             }

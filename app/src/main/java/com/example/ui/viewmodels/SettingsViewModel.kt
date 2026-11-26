@@ -92,7 +92,15 @@ data class SettingsState(
     val autoReplyAttachedFileType: String = "DOCUMENT",
     val allowedStarredDndContacts: String = "",
     val starredDndSelectionMode: String = "SELECTED_STARRED",
-    val autoReplyHourlyLimitPerContact: Int = 3
+    val autoReplyHourlyLimitPerContact: Int = 3,
+    val simDndMode: String = "OFF",
+    val simDndTargetSlot: Int = 1,
+    val simDndAllowVips: Boolean = true,
+    val autoReplyAutoOffUntil: Long = 0L,
+    val ghostModeAutoOffUntil: Long = 0L,
+    val autoReplyAudienceMode: String = "SAVED_CONTACTS",
+    val autoReplyCooldownMinutes: Int = 15,
+    val skipReplyWhenScreenOn: Boolean = false
 )
 
 class SettingsViewModel(private val settingsRepository: SettingsRepository) : ViewModel() {
@@ -134,7 +142,7 @@ class SettingsViewModel(private val settingsRepository: SettingsRepository) : Vi
                         detectBusyAndReply = prefs[SettingsRepository.DETECT_BUSY] ?: false,
                         busyReplyMessage = prefs[SettingsRepository.BUSY_REPLY_MSG] ?: "I'm currently busy. Please leave a message.",
                         vipReplyMsg = prefs[SettingsRepository.VIP_REPLY_MSG] ?: "",
-                        standardReplyMsg = prefs[SettingsRepository.STANDARD_REPLY_MSG] ?: "",
+                        standardReplyMsg = prefs[SettingsRepository.STANDARD_REPLY_MSG] ?: "Hi [name], I'm currently unavailable and will be back around [back_at]. If urgent, reply URGENT.",
                         unknownReplyMsg = prefs[SettingsRepository.UNKNOWN_REPLY_MSG] ?: "",
                         numberReplyRules = parseNumberReplyRules(prefs[SettingsRepository.WHATSAPP_NUMBER_REPLIES] ?: ""),
                         discoveredWhatsAppChats = com.example.data.repository.parseDiscoveredChats(prefs[SettingsRepository.RECENT_WHATSAPP_CHATS] ?: ""),
@@ -180,11 +188,74 @@ class SettingsViewModel(private val settingsRepository: SettingsRepository) : Vi
                         autoReplyAttachedFileType = prefs[SettingsRepository.AUTO_REPLY_ATTACHED_FILE_TYPE] ?: "DOCUMENT",
                         allowedStarredDndContacts = prefs[SettingsRepository.ALLOWED_STARRED_DND_CONTACTS] ?: "",
                         starredDndSelectionMode = prefs[SettingsRepository.STARRED_DND_SELECTION_MODE] ?: "SELECTED_STARRED",
-                        autoReplyHourlyLimitPerContact = prefs[SettingsRepository.AUTO_REPLY_HOURLY_LIMIT_PER_CONTACT] ?: 3
+                        autoReplyHourlyLimitPerContact = prefs[SettingsRepository.AUTO_REPLY_HOURLY_LIMIT_PER_CONTACT] ?: 3,
+                        simDndMode = prefs[SettingsRepository.SIM_DND_MODE] ?: "OFF",
+                        simDndTargetSlot = prefs[SettingsRepository.SIM_DND_TARGET_SLOT] ?: 1,
+                        simDndAllowVips = prefs[SettingsRepository.SIM_DND_ALLOW_VIPS] ?: true,
+                        autoReplyAutoOffUntil = prefs[SettingsRepository.AUTO_REPLY_AUTO_OFF_UNTIL] ?: 0L,
+                        ghostModeAutoOffUntil = prefs[SettingsRepository.GHOST_MODE_AUTO_OFF_UNTIL] ?: 0L,
+                        autoReplyAudienceMode = prefs[SettingsRepository.AUTO_REPLY_AUDIENCE_MODE]
+                            ?: if (prefs[SettingsRepository.FALLBACK_REPLY_ALL_WHATSAPP] == true) "EVERYONE" else "SAVED_CONTACTS",
+                        autoReplyCooldownMinutes = prefs[SettingsRepository.AUTO_REPLY_COOLDOWN_MINUTES] ?: 15,
+                        skipReplyWhenScreenOn = prefs[SettingsRepository.SKIP_REPLY_WHEN_SCREEN_ON] ?: false
                     )
                 }
             }
         }
+    }
+
+    fun updateAutoReplyAudienceMode(mode: String) {
+        val isEveryone = mode == "EVERYONE"
+        _uiState.update { it.copy(autoReplyAudienceMode = mode, fallbackReplyAllWhatsapp = isEveryone) }
+        viewModelScope.launch {
+            settingsRepository.updateString(SettingsRepository.AUTO_REPLY_AUDIENCE_MODE, mode)
+            settingsRepository.updateBoolean(SettingsRepository.FALLBACK_REPLY_ALL_WHATSAPP, isEveryone)
+        }
+    }
+
+    fun updateAutoReplyCooldownMinutes(minutes: Int) {
+        _uiState.update { it.copy(autoReplyCooldownMinutes = minutes) }
+        viewModelScope.launch {
+            settingsRepository.updateInt(SettingsRepository.AUTO_REPLY_COOLDOWN_MINUTES, minutes)
+        }
+    }
+
+    fun updateSkipReplyWhenScreenOn(skip: Boolean) {
+        _uiState.update { it.copy(skipReplyWhenScreenOn = skip) }
+        viewModelScope.launch {
+            settingsRepository.updateBoolean(SettingsRepository.SKIP_REPLY_WHEN_SCREEN_ON, skip)
+        }
+    }
+
+    fun setAutoReplyAutoOffMinutes(minutes: Int) {
+        val until = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
+        _uiState.update { it.copy(autoReplyAutoOffUntil = until) }
+        viewModelScope.launch {
+            settingsRepository.updateLong(SettingsRepository.AUTO_REPLY_AUTO_OFF_UNTIL, until)
+        }
+    }
+
+    fun setGhostModeAutoOffMinutes(minutes: Int) {
+        val until = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
+        _uiState.update { it.copy(ghostModeAutoOffUntil = until) }
+        viewModelScope.launch {
+            settingsRepository.updateLong(SettingsRepository.GHOST_MODE_AUTO_OFF_UNTIL, until)
+        }
+    }
+
+    fun updateSimDndMode(mode: String) {
+        _uiState.update { it.copy(simDndMode = mode) }
+        viewModelScope.launch { settingsRepository.updateString(SettingsRepository.SIM_DND_MODE, mode) }
+    }
+
+    fun updateSimDndTargetSlot(slot: Int) {
+        _uiState.update { it.copy(simDndTargetSlot = slot) }
+        viewModelScope.launch { settingsRepository.updateInt(SettingsRepository.SIM_DND_TARGET_SLOT, slot) }
+    }
+
+    fun updateSimDndAllowVips(allow: Boolean) {
+        _uiState.update { it.copy(simDndAllowVips = allow) }
+        viewModelScope.launch { settingsRepository.updateBoolean(SettingsRepository.SIM_DND_ALLOW_VIPS, allow) }
     }
 
     fun updateAutoReplyHourlyLimitPerContact(value: Int) {

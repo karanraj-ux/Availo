@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Availo — 100% On-Device Android Communication Shield</title>
+    <meta name="description" content="Sovereign, 100% on-device Android call screening, DND VIP bypass, and WhatsApp auto-responder with zero cloud tracking.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #10B981;
+            --primary-dark: #059669;
+            --primary-light: #D1FAE5;
+            --surface: #0F172A;
+            --surface-card: #1E293B;
+            --text-main: #F8FAFC;
+            --text-muted: #94A3B8;
+            --border: #334155;
+            --accent-yellow: #F59E0B;
+            --accent-red: #EF4444;
+            --accent-blue: #3B82F6;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        body {
+            background-color: var(--surface);
+            color: var(--text-main);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 0 24px;
+        }
+
+        header {
+            padding: 24px 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 22px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            color: #fff;
+            text-decoration: none;
+        }
+
+        .brand-icon {
+            width: 38px;
+            height: 38px;
+            background: linear-gradient(135deg, var(--primary), #0D9488);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);
+        }
+
+        .hero {
+            padding: 80px 0 60px;
+            text-align: center;
+        }
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(16, 185, 129, 0.12);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            color: var(--primary);
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 24px;
+        }
+
+        h1 {
+            font-size: 52px;
+            font-weight: 800;
+            line-height: 1.15;
+            letter-spacing: -1.5px;
+            margin-bottom: 20px;
+            max-width: 850px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        h1 span {
+            background: linear-gradient(135deg, #34D399, #10B981);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .subtitle {
+            font-size: 20px;
+            color: var(--text-muted);
+            max-width: 680px;
+            margin: 0 auto 36px;
+        }
+
+        .cta-group {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 40px;
+        }
+
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            background: var(--primary);
+            color: #000;
+            padding: 16px 32px;
+            border-radius: 14px;
+            font-size: 17px;
+            font-weight: 700;
+            text-decoration: none;
+            transition: all 0.2s ease;
+            box-shadow: 0 10px 25px -5px rgba(16, 185, 129, 0.4);
+        }
+
+        .btn-primary:hover {
+            background: var(--primary-dark);
+            transform: translateY(-2px);
+            box-shadow: 0 15px 30px -5px rgba(16, 185, 129, 0.6);
+            color: #fff;
+        }
+
+        .btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--surface-card);
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 16px 28px;
+            border-radius: 14px;
+            font-size: 16px;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.2s;
+        }
+
+        .btn-secondary:hover {
+            border-color: var(--primary);
+            background: #273549;
+        }
+
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 24px;
+            margin: 60px 0;
+        }
+
+        .card {
+            background: var(--surface-card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 32px;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .card:hover {
+            border-color: rgba(16, 185, 129, 0.5);
+            transform: translateY(-4px);
+        }
+
+        .card-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            margin-bottom: 20px;
+        }
+
+        .card h3 {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+
+        .card p {
+            color: var(--text-muted);
+            font-size: 15px;
+            line-height: 1.6;
+        }
+
+        .privacy-box {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(15, 23, 42, 0.8));
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            border-radius: 24px;
+            padding: 40px;
+            margin: 60px 0;
+            text-align: center;
+        }
+
+        .privacy-box h2 {
+            font-size: 28px;
+            margin-bottom: 12px;
+        }
+
+        .privacy-box p {
+            color: var(--text-muted);
+            max-width: 650px;
+            margin: 0 auto;
+        }
+
+        footer {
+            border-top: 1px solid var(--border);
+            padding: 40px 0;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 14px;
+        }
+
+        @media (max-width: 768px) {
+            h1 { font-size: 38px; }
+            .subtitle { font-size: 17px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <a href="#" class="brand">
+                <div class="brand-icon">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                </div>
+                Availo
+            </a>
+            <a href="https://github.com/karanraj-ux/availo" class="btn-secondary" style="padding: 10px 18px; font-size: 14px;">
+                GitHub Source
+            </a>
+        </header>
+
+        <section class="hero">
+            <div class="badge">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                100% On-Device • Zero Cloud Subscriptions
+            </div>
+            <h1>Silence the Noise.<br><span>Never Miss What Matters.</span></h1>
+            <p class="subtitle">
+                Availo is your personal communication gatekeeper. It auto-rejects spam callers before your phone rings, lets VIP family members break through Do Not Disturb, and sends instant automated replies on WhatsApp.
+            </p>
+            <div class="cta-group">
+                <a href="https://github.com/karanraj-ux/availo/releases/latest" class="btn-primary">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    Download Latest APK (v2.1)
+                </a>
+                <a href="https://github.com/karanraj-ux/availo" class="btn-secondary">
+                    View on GitHub
+                </a>
+            </div>
+        </section>
+
+        <div class="features-grid">
+            <div class="card">
+                <div class="card-icon" style="background: rgba(245, 158, 11, 0.15); color: var(--accent-yellow);">⭐</div>
+                <h3>DND & VIP Pinhole</h3>
+                <p>Handpick which starred contacts ring through silent mode. If anyone calls twice in 5 minutes, their emergency call breaks through immediately.</p>
+            </div>
+
+            <div class="card">
+                <div class="card-icon" style="background: rgba(239, 68, 68, 0.15); color: var(--accent-red);">🚫</div>
+                <h3>Auto Call Reject</h3>
+                <p>Native telecom screening disconnects unsaved numbers and telemarketers before your ringtone sounds. Includes a 1-hour pause button for food deliveries.</p>
+            </div>
+
+            <div class="card">
+                <div class="card-icon" style="background: rgba(16, 185, 129, 0.15); color: var(--primary);">💬</div>
+                <h3>WhatsApp Auto-Reply</h3>
+                <p>Dispatches custom text replies to WhatsApp & WhatsApp Business chats. Multi-message variants, zero group chat spam, and hourly loop defense.</p>
+            </div>
+
+            <div class="card">
+                <div class="card-icon" style="background: rgba(59, 130, 246, 0.15); color: var(--accent-blue);">📶</div>
+                <h3>Internet-Only Mode</h3>
+                <p>1-Tap shortcut to Airplane Mode data (Radio Power). Enjoy high-speed 4G/5G mobile internet while all incoming cellular callers hear 'Switched Off'.</p>
+            </div>
+
+            <div class="card">
+                <div class="card-icon" style="background: rgba(168, 85, 247, 0.15); color: #C084FC;">📅</div>
+                <h3>Calendar Focus Sync</h3>
+                <p>Automatically engages silent guard during Google Calendar meetings, interviews, or quiet hours, and restores normal sound once you finish.</p>
+            </div>
+
+            <div class="card">
+                <div class="card-icon" style="background: rgba(16, 185, 129, 0.15); color: var(--primary);">📊</div>
+                <h3>Live Activity Ledger</h3>
+                <p>A dedicated tab with zero cloud telemetry. Real-time logging of intercepted calls, dropped spammers, and auto-replies dispatched.</p>
+            </div>
+        </div>
+
+        <div class="privacy-box">
+            <h2>100% Sovereign Privacy</h2>
+            <p>
+                Availo has zero analytics SDKs, zero advertising trackers, and zero remote cloud databases. All screening rules and message logs are encrypted on your local phone hardware.
+            </p>
+        </div>
+
+        <footer>
+            <p>Availo is open-source under the MIT License • Android 8.0+ (API 26+) Compatible</p>
+        </footer>
+    </div>
+</body>
+</html>
